@@ -8,7 +8,7 @@ from django.db.models import (
 )
 from django.db.models.functions import Coalesce
 
-from registration.models import StallRegistration, FoodPrepEquipReq
+from registration.models import StallRegistration, FoodPrepEquipReq, PowerConnection
 
 
 class PowerboxReportService:
@@ -74,6 +74,7 @@ class PowerboxReportService:
                 "site_allocation__event_site__site__powerbox__socket_count",
                 "site_allocation__event_site__site__powerbox__caravan_socket_16a",
                 "site_allocation__event_site__site__powerbox__three_pin_15a",
+                "site_allocation__event_site__site__powerbox__has_32a_5pin",
             )
             .annotate(
                 used_caravan=Coalesce(
@@ -169,6 +170,63 @@ class PowerboxReportService:
             PowerboxReportService
             .get_detailed_stallregistrations()
         )
+        # --------------------------------------------------
+        # Approved 32A connections, grouped by PowerBox/event
+        # --------------------------------------------------
+
+        power32_rows = (
+            PowerConnection.objects
+            .filter(
+                connection_type="fair_32a_5pin",
+                approval_status="approved",
+                registration__site_allocation__event_site__site__powerbox__isnull=False,
+            )
+            .values(
+                "id",
+                "registration_id",
+                "quantity",
+                "registration__site_allocation__event_site__event_id",
+                "registration__site_allocation__event_site__site__powerbox_id",
+            )
+            .distinct()
+        )
+
+        used_32a_lookup = {}
+        registration_32a_lookup = {}
+
+        # A connection can join to more than one allocation row.
+        # Count each PowerConnection only once for each PowerBox/event.
+
+        counted_connections = set()
+
+        for connection in power32_rows:
+            connection_id = connection["id"]
+
+            event_id = connection[
+                "registration__site_allocation__event_site__event_id"
+            ]
+            powerbox_id = connection[
+                "registration__site_allocation__event_site__site__powerbox_id"
+            ]
+            registration_id = connection["registration_id"]
+            quantity = connection["quantity"]
+
+            key = (powerbox_id, event_id)
+
+            # Count each connection once per PowerBox/event.
+            connection_key = (connection_id, powerbox_id, event_id)
+
+            if connection_key not in counted_connections:
+                used_32a_lookup[key] = (
+                        used_32a_lookup.get(key, 0) + quantity
+                )
+                counted_connections.add(connection_key)
+
+            registration_key = (registration_id, powerbox_id, event_id)
+
+            registration_32a_lookup[registration_key] = (
+                    registration_32a_lookup.get(registration_key, 0) + quantity
+            )
 
         results = []
 
@@ -184,6 +242,29 @@ class PowerboxReportService:
             )
 
             agg = agg_lookup.get(key, {})
+
+            used_32a = used_32a_lookup.get(key, 0)
+
+            total_32a = (
+                1
+                if agg.get(
+                    "site_allocation__event_site__site__powerbox__has_32a_5pin",
+                    False,
+                )
+                else 0
+            )
+
+            free_32a = max(total_32a - used_32a, 0)
+
+            registration_key = (
+                sr["id"],
+                key[0],
+                key[1],
+            )
+
+            registration_used_32a = registration_32a_lookup.get(
+                registration_key, 0
+            )
 
             total_power_load_amps = (
                 FoodPrepEquipReq.objects.filter(
@@ -239,6 +320,10 @@ class PowerboxReportService:
                     "total_power_load_amps": math.ceil(
                         total_power_load_amps
                     ),
+                    "used_32a": used_32a,
+                    "free_32a": free_32a,
+                    "total_32a": total_32a,
+                    "registration_used_32a": registration_used_32a,
                 }
             )
 

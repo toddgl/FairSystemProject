@@ -363,6 +363,17 @@ class StallRegistrationForm(ModelForm):
         }),
     )
 
+    fair_32a_5pin = BooleanField(
+        required=False,
+        label="32A 5-Pin Connection (Approval Required)",
+        widget=CheckboxInput(attrs={
+            "class": "form-check-input",
+            "hx-trigger": "change",
+            "hx-post": ".",
+            "hx-target": "#stallregistration_data",
+        }),
+    )
+
     class Meta:
         model = StallRegistration
         fields = [
@@ -385,6 +396,7 @@ class StallRegistrationForm(ModelForm):
             'power_source',
             'caravan_socket_16a',
             'three_pin_15a',
+            'fair_32a_5pin',
             'multi_site',
             'selling_food'
         ]
@@ -477,7 +489,6 @@ class StallRegistrationForm(ModelForm):
         Returns an UNSAVED model instance using cleaned_data.
         Safe for billing previews.
         """
-        print("Got to stallregistration form build registration preview")
         if not self.is_valid():
             raise ValueError("Form must be valid")
 
@@ -519,8 +530,13 @@ class StallRegistrationForm(ModelForm):
             cleaned_data.get("three_pin_15a") or 0
         )
 
+        cleaned_data["fair_32a_5pin"] = (
+            cleaned_data.get("fair_32a_5pin") or False
+        )
+
         caravan = cleaned_data["caravan_socket_16a"]
         three_pin = cleaned_data["three_pin_15a"]
+        five_pin = cleaned_data["fair_32a_5pin"]
 
         # -------------------------------
         # No electrical equipment
@@ -529,6 +545,7 @@ class StallRegistrationForm(ModelForm):
             cleaned_data["power_source"] = PowerSource.NONE
             cleaned_data["caravan_socket_16a"] = 0
             cleaned_data["three_pin_15a"] = 0
+            cleaned_data["fair_32a_5pin"] = False
 
         # -------------------------------
         # Not Fair power
@@ -536,10 +553,13 @@ class StallRegistrationForm(ModelForm):
         if source != PowerSource.FAIR:
             cleaned_data["caravan_socket_16a"] = 0
             cleaned_data["three_pin_15a"] = 0
+            cleaned_data["fair_32a_5pin"] = False
 
         # refresh values after forcing zeros
         caravan = cleaned_data["caravan_socket_16a"]
         three_pin = cleaned_data["three_pin_15a"]
+        five_pin = cleaned_data["fair_32a_5pin"]
+
 
         # -------------------------------
         # Food validation
@@ -557,52 +577,82 @@ class StallRegistrationForm(ModelForm):
         # Fair power validation
         # -------------------------------
         if source == PowerSource.FAIR:
-            if caravan + three_pin == 0:
+
+            # At least one connection must be requested.
+            # A 32A 5-pin connection counts as one connection.
+            if caravan + three_pin == 0 and not five_pin:
                 msg = "You must request at least one power connection."
                 self.add_error("caravan_socket_16a", msg)
                 self.add_error("three_pin_15a", msg)
+                self.add_error("fair_32a_5pin", msg)
 
+            # Maximum of three ordinary 16A/15A connections.
             if caravan + three_pin > 3:
-                msg = "Maximum of 3 connections allowed."
+                msg = "Maximum of 3 16A/15A connections allowed."
                 self.add_error("caravan_socket_16a", msg)
                 self.add_error("three_pin_15a", msg)
 
+            # Maximum of one 16A caravan connection.
             if caravan > 1:
-                msg = "Maximum of 1 connections allowed."
+                msg = "Maximum of 1 caravan connection allowed."
                 self.add_error("caravan_socket_16a", msg)
 
-
+            # Maximum of three 15A connections.
             if three_pin > 3:
-                msg = "Maximum of 3 connections allowed."
+                msg = "Maximum of 3 three-pin connections allowed."
                 self.add_error("three_pin_15a", msg)
 
-        return cleaned_data  # never forget this!
+        return cleaned_data
+
 
     def calculate_cost(self):
         """
-        Calculate pricing using unsaved instance state.
+        Calculate pricing using either submitted form data
+        or the existing registration instance.
         """
 
         if self.is_bound and self.is_valid():
+
             registration = self.save(commit=False)
 
             power_quantities = {
                 "fair_16a": self.cleaned_data.get(
                     "caravan_socket_16a", 0
                 ) or 0,
+
                 "fair_15a": self.cleaned_data.get(
                     "three_pin_15a", 0
                 ) or 0,
+
+                "fair_32a_5pin": self.cleaned_data.get(
+                    "fair_32a_5pin", False
+                ),
             }
 
         else:
+            # Initial page load: use existing registration values.
             registration = self.instance
-            power_quantities = None
+
+            power_quantities = {
+                "fair_16a": getattr(
+                    registration, "caravan_socket_16a", 0
+                ) or 0,
+
+                "fair_15a": getattr(
+                    registration, "three_pin_15a", 0
+                ) or 0,
+
+                "fair_32a_5pin": getattr(
+                    registration, "fair_32a_5pin", False
+                ),
+            }
 
         if not registration:
             return None
 
-        billing = RegistrationBillingService(registration.fair)
+        billing = RegistrationBillingService(
+            registration.fair
+        )
 
         total, breakdown = billing.calculate_total(
             registration,
@@ -667,7 +717,6 @@ class StallRegistrationStallholderEditForm(ModelForm):
         if thefile:
             if hasattr(thefile, 'read') and hasattr(thefile, 'name'):
                 mime = magic.from_buffer(thefile.read(), mime=True)
-                print(mime)
                 if mime not in allowed_filetypes:
                     raise forms.ValidationError('File must be a png or jpg image')
                 else:
@@ -677,7 +726,7 @@ class StallRegistrationStallholderEditForm(ModelForm):
             return None
 
 
-class StallRegistrtionConvenerEditForm(ModelForm):
+class StallRegistrationConvenerEditForm(ModelForm):
     """
     Form to allow teh convener to update those items that affect costs on invoiced
     stall Registrations
@@ -742,6 +791,15 @@ class StallRegistrtionConvenerEditForm(ModelForm):
             "style": "max-width:120px;",
         }),
     )
+
+    fair_32a_5pin = BooleanField(
+        required=False,
+        label="32A 5-Pin Connection (Approval Required)",
+        widget=CheckboxInput(attrs={
+            "class": "form-check-input",
+        }),
+    )
+
     class Meta:
         model = StallRegistration
         fields = [
@@ -757,6 +815,7 @@ class StallRegistrtionConvenerEditForm(ModelForm):
             'power_source',
             'caravan_socket_16a',
             'three_pin_15a',
+            'fair_32a_5pin',
             'multi_site',
             'selling_food'
         ]
@@ -811,6 +870,7 @@ class StallRegistrtionConvenerEditForm(ModelForm):
 
         caravan_quantity = cleaned_data.get("caravan_socket_16a") or 0
         three_pin_quantity = cleaned_data.get("three_pin_15a") or 0
+        fair_32a_5pin = cleaned_data.get("fair_32a_5pin", False)
 
         if (
                 not uses_electrical_equipment
@@ -820,27 +880,40 @@ class StallRegistrtionConvenerEditForm(ModelForm):
             cleaned_data["power_source"] = PowerSource.NONE
             cleaned_data["caravan_socket_16a"] = 0
             cleaned_data["three_pin_15a"] = 0
+            cleaned_data['fair_32a_5pin'] =False
             return cleaned_data
 
         if power_source == PowerSource.FAIR:
+
             if caravan_quantity > 1:
                 self.add_error(
                     "caravan_socket_16a",
                     "Only one 16A caravan socket connection is permitted.",
                 )
 
-            if caravan_quantity + three_pin_quantity < 1:
+            # Count 16A, 15A and 32A connections.
+            total_connections = (
+                    caravan_quantity
+                    + three_pin_quantity
+                    + (1 if fair_32a_5pin else 0)
+            )
+
+            if total_connections < 1:
                 raise forms.ValidationError(
                     "Select at least one fair-supplied power connection."
                 )
 
+            # The three-connection limit applies only to the
+            # ordinary 16A and 15A connections.
             if caravan_quantity + three_pin_quantity > 3:
                 raise forms.ValidationError(
-                    "A maximum of three fair-supplied connections is allowed."
+                    "A maximum of three 16A/15A fair-supplied connections is allowed."
                 )
+
         else:
             cleaned_data["caravan_socket_16a"] = 0
             cleaned_data["three_pin_15a"] = 0
+            cleaned_data["fair_32a_5pin"] = False
 
         # Ensure blank optional integer fields are saved as zero.
         cleaned_data["caravan_socket_16a"] = caravan_quantity

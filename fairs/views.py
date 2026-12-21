@@ -695,7 +695,6 @@ def event_site_listview(request):
 
     # Collect GET parameters for `site_status`
     site_status = request.GET.get('site_status', '')
-    print("Site_status", site_status)
 
     # Include `booking_status` in filters
     if site_status:
@@ -1948,6 +1947,28 @@ def stallholder_history_dashboard_view(request):
     })
 
 
+def get_event_power_for_site(eventsite):
+    """
+    Return the EventPower record for the site's PowerBox
+    and event.
+    """
+
+    powerbox = eventsite.site.powerbox
+
+    if not eventsite.site.has_power or not powerbox:
+        return None
+
+    event_power, created = EventPower.objects.get_or_create(
+        event=eventsite.event,
+        power_box=powerbox,
+        defaults={
+            "power_load": 0,
+        },
+    )
+
+    return event_power
+
+
 def stallregistration_siteallocation_view(request, id):
     """
     Function to set site allocation for a stall application.
@@ -1968,12 +1989,20 @@ def stallregistration_siteallocation_view(request, id):
             has_power = sitefilterform.cleaned_data.get('has_power')
 
             # Constructing dynamic filter dictionary
-            zone_filter_dict = {
-                "site__zone": zone.id if zone else None,
-                "event": event.id if event else None,
-                "site__site_size": site_size.id if site_size else None,
-                "site__has_power": True if has_power else False
-            }
+            zone_filter_dict = {}
+
+            if zone:
+                zone_filter_dict["site__zone"] = zone.id
+
+            if event:
+                zone_filter_dict["event"] = event.id
+
+            if site_size:
+                zone_filter_dict["site__site_size"] = site_size.id
+
+            if has_power:
+                zone_filter_dict["site__has_power"] = True
+
             # Remove None values to avoid invalid queries
             zone_filter_dict = {k: v for k, v in zone_filter_dict.items() if v is not None}
 
@@ -1994,15 +2023,23 @@ def stallregistration_siteallocation_view(request, id):
                     if key not in powerbox_lookup:
                         powerbox_lookup[key] = {
                             "powerbox": pb.power_box_name,
+
                             "fair_16a": {
                                 "used": 0,
                                 "free": pb.caravan_socket_16a,
                                 "total": pb.caravan_socket_16a,
                             },
+
                             "fair_15a": {
                                 "used": 0,
                                 "free": pb.three_pin_15a,
                                 "total": pb.three_pin_15a,
+                            },
+
+                            "fair_32a": {
+                                "used": 0,
+                                "free": int(pb.has_32a_5pin),
+                                "total": int(pb.has_32a_5pin),
                             },
                         }
 
@@ -2025,16 +2062,18 @@ def stallregistration_siteallocation_view(request, id):
 
     if request.method == 'POST':
         selected_sites = request.POST.getlist('eventsites')
-        for site_id in selected_sites:
-            eventsite = get_object_or_404(EventSite, id=site_id)
-            SiteAllocation.objects.create(
-                stallholder_id=stallregistration.stallholder.id,
-                stall_registration=stallregistration,
-                event_site=eventsite,
-                created_by=request.user,
-            )
-            eventsite.site_status = 2
-            eventsite.save()
+        with transaction.atomic():
+            for site_id in selected_sites:
+                eventsite = get_object_or_404(EventSite, id=site_id)
+                SiteAllocation.objects.create(
+                    stallholder=stallregistration.stallholder,
+                    stall_registration=stallregistration,
+                    event_site=eventsite,
+                    event_power=get_event_power_for_site(eventsite),
+                    created_by=request.user,
+                )
+                eventsite.site_status = 2
+                eventsite.save()
 
         return redirect(
             reverse('registration:stallregistration-list') + f'?stallholder={stallregistration.stallholder.id}')
@@ -2107,8 +2146,24 @@ def stallregistration_move_cancel_view(request, id):
                     if key not in powerbox_lookup:
                         powerbox_lookup[key] = {
                             "powerbox": pb.power_box_name,
-                            "free": pb.socket_count,   # all sockets available
-                            "total": pb.socket_count,
+
+                            "fair_16a": {
+                                "used": 0,
+                                "free": pb.caravan_socket_16a or 0,
+                                "total": pb.caravan_socket_16a or 0,
+                            },
+
+                            "fair_15a": {
+                                "used": 0,
+                                "free": pb.three_pin_15a or 0,
+                                "total": pb.three_pin_15a or 0,
+                            },
+
+                            "fair_32a": {
+                                "used": 0,
+                                "free": int(bool(pb.has_32a_5pin)),
+                                "total": int(bool(pb.has_32a_5pin)),
+                            },
                         }
 
             # Annotate each site
@@ -2137,16 +2192,18 @@ def stallregistration_move_cancel_view(request, id):
             eventsite.save()
 
         if request.POST.getlist('eventsites'):
-            for site_id in request.POST.getlist('eventsites'):
-                eventsite = get_object_or_404(EventSite, id=site_id)
-                SiteAllocation.objects.create(
-                    stallholder=stallregistration.stallholder,
-                    stall_registration=stallregistration,
-                    event_site=eventsite,
-                    created_by=request.user,
-                )
-                eventsite.site_status = 2  # Mark as allocated
-                eventsite.save()
+            with transaction.atomic():
+                for site_id in request.POST.getlist('eventsites'):
+                    eventsite = get_object_or_404(EventSite, id=site_id)
+                    SiteAllocation.objects.create(
+                        stallholder=stallregistration.stallholder,
+                        stall_registration=stallregistration,
+                        event_site=eventsite,
+                        event_power=get_event_power_for_site(eventsite),
+                        created_by=request.user,
+                    )
+                    eventsite.site_status = 2  # Mark as allocated
+                    eventsite.save()
 
         return redirect(
             reverse('registration:stallregistration-list') + f'?stallholder={stallregistration.stallholder.id}')
@@ -2208,6 +2265,8 @@ def stallregistrations_without_power_view(request):
 
     return render(request, 'dashboards/dashboard_sites_without_power.html', context)
 
+
+
 def powerbox_connections_view(request):
 
     request.session['powerbox_stallregistration'] = (
@@ -2223,7 +2282,7 @@ def powerbox_connections_view(request):
             {'powerbox_connections': []},
         )
 
-    # Only include fair-power registrations for the current fair.
+    # Only current-fair registrations using Fair-supplied power.
     registrations = (
         StallRegistration.registrationcurrentmgr
         .fair_power()
@@ -2232,9 +2291,13 @@ def powerbox_connections_view(request):
             site_allocation__event_site__site__has_power=True,
             site_allocation__event_site__site__powerbox__isnull=False,
         )
+        .distinct()
     )
 
-    # Group registrations by event and powerbox.
+    # --------------------------------------------------
+    # Group registrations by PowerBox and Event
+    # --------------------------------------------------
+
     powerbox_connections = (
         registrations
         .values(
@@ -2259,85 +2322,231 @@ def powerbox_connections_view(request):
             three_pin_capacity=F(
                 'site_allocation__event_site__site__powerbox__three_pin_15a'
             ),
+            has_32a_5pin=F(
+                'site_allocation__event_site__site__powerbox__has_32a_5pin'
+            ),
             max_load=F(
                 'site_allocation__event_site__site__powerbox__max_load'
             ),
         )
         .annotate(
-            # Actual Caravan 16A connections allocated.
-            used_caravan=Coalesce(
-                Sum(
-                    'power_connections__quantity',
-                    filter=Q(
-                        power_connections__connection_type='fair_16a'
-                    ),
-                ),
-                Value(0),
-            ),
-
-            # Actual Three Pin 15A connections allocated.
-            used_three_pin=Coalesce(
-                Sum(
-                    'power_connections__quantity',
-                    filter=Q(
-                        power_connections__connection_type='fair_15a'
-                    ),
-                ),
-                Value(0),
-            ),
-
-            # Number of distinct stall registrations.
             connected_sites=Count('pk', distinct=True),
-        )
-        .annotate(
-            # Physical sockets used by fair power connections.
-            used_sockets=(
-                F('used_caravan') + F('used_three_pin')
-            ),
-
-            free_caravan=(
-                F('caravan_capacity') - F('used_caravan')
-            ),
-
-            free_three_pin=(
-                F('three_pin_capacity') - F('used_three_pin')
-            ),
-
-            free_sockets=(
-                F('socket_count') - F('used_sockets')
-            ),
         )
         .order_by('event_id', 'power_box_name')
     )
+
+    # --------------------------------------------------
+    # Aggregate PowerConnection records
+    # Each connection is counted once per PowerBox/Event.
+    # --------------------------------------------------
+
+    power_connections = (
+        PowerConnection.objects
+        .filter(
+            registration__in=registrations,
+            connection_type__in=[
+                'fair_16a',
+                'fair_15a',
+                'fair_32a_5pin',
+            ],
+            registration__site_allocation__event_site__site__has_power=True,
+            registration__site_allocation__event_site__site__powerbox__isnull=False,
+        )
+        .values(
+            'id',
+            'connection_type',
+            'approval_status',
+            'quantity',
+            'registration__site_allocation__event_site__event_id',
+            'registration__site_allocation__event_site__site__powerbox_id',
+        )
+        .distinct()
+    )
+
+    connection_totals = {}
+    counted_connections = set()
+
+    for connection in power_connections:
+
+        key = (
+            connection[
+                'registration__site_allocation__event_site__site__powerbox_id'
+            ],
+            connection[
+                'registration__site_allocation__event_site__event_id'
+            ],
+        )
+
+        connection_key = (
+            connection['id'],
+            key,
+        )
+
+        if connection_key in counted_connections:
+            continue
+
+        counted_connections.add(connection_key)
+
+        connection_type = connection['connection_type']
+
+        # Pending and declined 32A connections do not consume
+        # the PowerBox's 32A outlet.
+        if (
+            connection_type == 'fair_32a_5pin'
+            and connection['approval_status'] != 'approved'
+        ):
+            continue
+
+        if key not in connection_totals:
+            connection_totals[key] = {
+                'used_caravan': 0,
+                'used_three_pin': 0,
+                'used_32a': 0,
+            }
+
+        if connection_type == 'fair_16a':
+            connection_totals[key]['used_caravan'] += (
+                connection['quantity']
+            )
+
+        elif connection_type == 'fair_15a':
+            connection_totals[key]['used_three_pin'] += (
+                connection['quantity']
+            )
+
+        elif connection_type == 'fair_32a_5pin':
+            connection_totals[key]['used_32a'] += (
+                connection['quantity']
+            )
+
+    # --------------------------------------------------
+    # Aggregate food equipment electrical load
+    # Include equipment_quantity.
+    # Count each equipment request once per PowerBox/Event.
+    # --------------------------------------------------
+
+    equipment_requests = (
+        FoodPrepEquipReq.objects
+        .filter(
+            food_registration__registration__site_allocation__event_site__site__has_power=True,
+            food_registration__registration__site_allocation__event_site__site__powerbox__isnull=False,
+        )
+        .values(
+            'id',
+            'equipment_quantity',
+            'food_prep_equipment__power_load_amps',
+            'food_registration__registration__site_allocation__event_site__event_id',
+            'food_registration__registration__site_allocation__event_site__site__powerbox_id',
+        )
+        .distinct()
+    )
+
+    equipment_loads = {}
+    counted_equipment = set()
+
+    for equipment in equipment_requests:
+
+        key = (
+            equipment[
+                'food_registration__registration__site_allocation__event_site__site__powerbox_id'
+            ],
+            equipment[
+                'food_registration__registration__site_allocation__event_site__event_id'
+            ],
+        )
+
+        equipment_key = (
+            equipment['id'],
+            key,
+        )
+
+        if equipment_key in counted_equipment:
+            continue
+
+        counted_equipment.add(equipment_key)
+
+        quantity = equipment['equipment_quantity'] or 0
+        amps_per_item = (
+            equipment['food_prep_equipment__power_load_amps'] or 0
+        )
+
+        equipment_loads[key] = (
+            equipment_loads.get(key, 0)
+            + (quantity * amps_per_item)
+        )
+
+    # --------------------------------------------------
+    # Build final PowerBox report rows
+    # --------------------------------------------------
 
     powerbox_connections_with_amps = []
 
     for powerbox in powerbox_connections:
 
-        total_power_load_amps = (
-            FoodPrepEquipReq.objects
-            .filter(
-                food_registration__registration__site_allocation__event_site__site__powerbox_id=(
-                    powerbox['powerbox_id']
-                ),
-                food_registration__registration__site_allocation__event_site__event_id=(
-                    powerbox['event_id']
-                ),
-            )
-            .aggregate(
-                total_amps=Sum(
-                    'food_prep_equipment__power_load_amps'
-                )
-            )['total_amps']
-            or 0
+        key = (
+            powerbox['powerbox_id'],
+            powerbox['event_id'],
+        )
+
+        totals = connection_totals.get(
+            key,
+            {
+                'used_caravan': 0,
+                'used_three_pin': 0,
+                'used_32a': 0,
+            },
+        )
+
+        used_caravan = totals['used_caravan']
+        used_three_pin = totals['used_three_pin']
+        used_32a = totals['used_32a']
+
+        total_32a = (
+            1 if powerbox['has_32a_5pin'] else 0
+        )
+
+        free_caravan = max(
+            powerbox['caravan_capacity'] - used_caravan,
+            0,
+        )
+
+        free_three_pin = max(
+            powerbox['three_pin_capacity'] - used_three_pin,
+            0,
+        )
+
+        free_32a = max(
+            total_32a - used_32a,
+            0,
+        )
+
+        used_sockets = used_caravan + used_three_pin
+
+        free_sockets = max(
+            powerbox['socket_count'] - used_sockets,
+            0,
         )
 
         total_power_load_amps = math.ceil(
-            total_power_load_amps
+            equipment_loads.get(key, 0)
         )
 
         powerbox_connections_with_amps.append({
             **powerbox,
+
+            'used_caravan': used_caravan,
+            'free_caravan': free_caravan,
+
+            'used_three_pin': used_three_pin,
+            'free_three_pin': free_three_pin,
+
+            'used_32a': used_32a,
+            'free_32a': free_32a,
+            'total_32a': total_32a,
+
+            'used_sockets': used_sockets,
+            'free_sockets': free_sockets,
+
             'total_power_load_amps': total_power_load_amps,
         })
 
@@ -2349,64 +2558,6 @@ def powerbox_connections_view(request):
         },
     )
 
-def old_powerbox_connections_view(request):
-    # Base query to fetch powerbox data
-    request.session['powerbox_stallregistration'] = (
-        'fair:powerbox-stallregistration-list'
-    )
-    current_fair = Fair.currentfairmgr.last()
-
-    powerbox_connections = (
-        StallRegistration.registrationcurrentmgr
-        .fair_power_for(current_fair)
-        .filter(
-            site_allocation__event_site__site__has_power=True,
-        )
-    ).values(
-        'site_allocation__event_site__event_id',
-        'site_allocation__event_site__event__event_name',
-        'site_allocation__event_site__site__powerbox__power_box_name',
-        'site_allocation__event_site__site__powerbox__socket_count',
-        'site_allocation__event_site__site__powerbox__id',
-        'site_allocation__event_site__site__powerbox__caravan_socket_16a',
-        'site_allocation__event_site__site__powerbox__three_pin_15a',
-    ).annotate(
-        max_load=F('site_allocation__event_site__site__powerbox__max_load'),
-        used_caravan=Coalesce(Sum('caravan_socket_16a'), Value(0)),
-        used_three_pin=Coalesce(Sum('three_pin_15a'), Value(0)),
-    ).annotate(
-        free_caravan=
-            F('site_allocation__event_site__site__powerbox__caravan_socket_16a')
-            - F('used_caravan'),
-
-        free_three_pin=
-            F('site_allocation__event_site__site__powerbox__three_pin_15a')
-            - F('used_three_pin'),
-        connected_sites=Count('id'),
-        free_sockets=F('site_allocation__event_site__site__powerbox__socket_count') - Count('id')
-    )
-
-    # Calculate total_power_load_amps for each powerbox
-    powerbox_connections_with_amps = []
-    for powerbox in powerbox_connections:
-        total_power_load_amps = FoodPrepEquipReq.objects.filter(
-            food_registration__registration__site_allocation__event_site__site__powerbox__id=powerbox['site_allocation__event_site__site__powerbox__id'],
-            food_registration__registration__site_allocation__event_site__event__event_name=powerbox['site_allocation__event_site__event__event_name'],
-        ).aggregate(total_amps=Sum('food_prep_equipment__power_load_amps'))['total_amps'] or 0
-
-        # Apply math.ceil to total_power_load_amps
-        total_power_load_amps = math.ceil(total_power_load_amps)
-
-        powerbox_connections_with_amps.append({
-            **powerbox,
-            'total_power_load_amps': total_power_load_amps
-        })
-
-    return render(
-        request,
-        'dashboards/dashboard_powerbox_connection.html',
-        {'powerbox_connections': powerbox_connections_with_amps}
-    )
 
 def generate_powerbox_alert_message(event, powerbox, stallholder):
     """
@@ -2415,6 +2566,7 @@ def generate_powerbox_alert_message(event, powerbox, stallholder):
     parts = []
     if event:
         parts.append(f'event is {event}')  # correct
+
     if powerbox:
         parts.append(f'powerbox is {powerbox}')
     if stallholder:
@@ -2698,23 +2850,20 @@ def generate_powerbox_pdf(request):
     return response
 
 
-
-
-
 def powerbox_connections_pdf_view(request):
     """
     Generate the electrician Powerbox Connections PDF.
 
-    Fair-supplied connection demand is obtained from PowerConnection:
-        fair_16a = Caravan 16A
-        fair_15a = Three-pin 15A
+    Fair-supplied connections are counted from PowerConnection:
+        fair_16a       = Caravan 16A
+        fair_15a       = Three-pin 15A
+        fair_32a_5pin  = 32A Five-pin (approved only)
 
-    Generator connections do not consume Fair powerbox sockets.
+    Generator connections do not consume Fair PowerBox sockets.
     """
 
     powerboxes = {}
 
-    # Only current registrations requesting Fair-supplied power.
     registrations = (
         StallRegistration.registrationcurrentmgr
         .filter(
@@ -2731,9 +2880,11 @@ def powerbox_connections_pdf_view(request):
         .distinct()
     )
 
+    # Track each connection once per PowerBox/event.
+    counted_connections = set()
+
     for registration in registrations:
 
-        # A registration may have multiple allocations.
         for allocation in registration.site_allocation.all():
 
             event_site = allocation.event_site
@@ -2746,7 +2897,6 @@ def powerbox_connections_pdf_view(request):
 
             key = (powerbox.id, event.id)
 
-            # Initialise each powerbox/event combination.
             if key not in powerboxes:
                 powerboxes[key] = {
                     "powerbox_name": powerbox.power_box_name,
@@ -2759,9 +2909,16 @@ def powerbox_connections_pdf_view(request):
 
                     "used_caravan": 0,
                     "used_three_pin": 0,
+                    "used_32a": 0,
 
                     "total_caravan": powerbox.caravan_socket_16a,
                     "total_three_pin": powerbox.three_pin_15a,
+
+                    # The 32A outlet is separate from the
+                    # ordinary socket count.
+                    "total_32a": (
+                        1 if powerbox.has_32a_5pin else 0
+                    ),
 
                     "total_sockets": powerbox.socket_count,
                     "max_load": powerbox.max_load,
@@ -2769,17 +2926,20 @@ def powerbox_connections_pdf_view(request):
 
             data = powerboxes[key]
 
-            # Count registrations once per powerbox/event.
             data["connected_registration_ids"].add(
                 registration.id
             )
 
-            data["allocated_site_names"].add(
-                str(site)
-            )
+            data["allocated_site_names"].add(str(site))
 
-            # Sum actual Fair-supplied connection quantities.
             for connection in registration.power_connections.all():
+
+                connection_key = (connection.id, key)
+
+                if connection_key in counted_connections:
+                    continue
+
+                counted_connections.add(connection_key)
 
                 if connection.connection_type == "fair_16a":
                     data["used_caravan"] += connection.quantity
@@ -2787,14 +2947,19 @@ def powerbox_connections_pdf_view(request):
                 elif connection.connection_type == "fair_15a":
                     data["used_three_pin"] += connection.quantity
 
-                # Generator records intentionally ignored.
+                elif (
+                    connection.connection_type == "fair_32a_5pin"
+                    and connection.approval_status == "approved"
+                ):
+                    data["used_32a"] += connection.quantity
+
+                # Generator and battery connections are ignored.
 
     # Prepare rows for the PDF.
     powerbox_connections_with_amps = []
 
     for data in powerboxes.values():
 
-        # Calculate available sockets.
         free_caravan = max(
             data["total_caravan"] - data["used_caravan"],
             0,
@@ -2802,6 +2967,11 @@ def powerbox_connections_pdf_view(request):
 
         free_three_pin = max(
             data["total_three_pin"] - data["used_three_pin"],
+            0,
+        )
+
+        free_32a = max(
+            data["total_32a"] - data["used_32a"],
             0,
         )
 
@@ -2820,8 +2990,9 @@ def powerbox_connections_pdf_view(request):
                 food_registration__registration__site_allocation__event_site__event_id=data["event_id"],
             )
             .aggregate(
-                total_amps=Sum(
-                    "food_prep_equipment__power_load_amps"
+                total_amps= Sum(
+                    F("equipment_quantity")
+                    * F("food_prep_equipment__power_load_amps")
                 )
             )["total_amps"]
             or 0
@@ -2847,8 +3018,14 @@ def powerbox_connections_pdf_view(request):
             "free_three_pin": free_three_pin,
             "total_three_pin": data["total_three_pin"],
 
+            "used_32a": data["used_32a"],
+            "free_32a": free_32a,
+            "total_32a": data["total_32a"],
+
             "free_sockets": free_sockets,
             "total_sockets": data["total_sockets"],
+
+            "max_load": data["max_load"],
 
             "total_power_load_amps": total_power_load_amps,
 
@@ -2857,7 +3034,6 @@ def powerbox_connections_pdf_view(request):
             ),
         })
 
-    # Sort report by powerbox and event.
     powerbox_connections_with_amps.sort(
         key=lambda row: (
             row["powerbox_name"],
@@ -2892,21 +3068,22 @@ def powerbox_connections_pdf_view(request):
 
 def get_powerbox_free_sockets_by_event():
     """
-    Return available Fair-supplied power connections grouped by
-    powerbox and event.
+    Return available Fair-supplied power connections grouped
+    by PowerBox and Event.
 
-    Connection types:
-        fair_16a = 16A Caravan socket
-        fair_15a = 15A Three-pin socket
-
-    Only current registrations requesting fair power are counted.
-    Quantities are summed rather than counting connection records.
+    16A and 15A usage is calculated from allocated sites.
+    32A usage is calculated from approved connections assigned
+    to the specific EventPower (PowerBox + Event).
     """
 
     current_fair_registrations = (
         StallRegistration.registrationcurrentmgr
         .filter(power_source="fair")
     )
+
+    # --------------------------------------------------
+    # Existing 16A and 15A calculations
+    # --------------------------------------------------
 
     qs = (
         PowerConnection.objects
@@ -2920,6 +3097,7 @@ def get_powerbox_free_sockets_by_event():
             "registration__site_allocation__event_site__site__powerbox__power_box_name",
             "registration__site_allocation__event_site__site__powerbox__caravan_socket_16a",
             "registration__site_allocation__event_site__site__powerbox__three_pin_15a",
+            "registration__site_allocation__event_site__site__powerbox__has_32a_5pin",
         )
         .annotate(
             caravan_used=Sum(
@@ -2936,27 +3114,39 @@ def get_powerbox_free_sockets_by_event():
     lookup = {}
 
     for row in qs:
-        powerbox_id = (
-            row["registration__site_allocation__event_site__site__powerbox_id"]
-        )
-        event_id = (
-            row["registration__site_allocation__event_site__event_id"]
-        )
+
+        powerbox_id = row[
+            "registration__site_allocation__event_site__site__powerbox_id"
+        ]
+        event_id = row[
+            "registration__site_allocation__event_site__event_id"
+        ]
 
         caravan_total = (
-            row["registration__site_allocation__event_site__site__powerbox__caravan_socket_16a"]
+            row[
+                "registration__site_allocation__event_site__site__powerbox__caravan_socket_16a"
+            ] or 0
         )
+
         three_pin_total = (
-            row["registration__site_allocation__event_site__site__powerbox__three_pin_15a"]
+            row[
+                "registration__site_allocation__event_site__site__powerbox__three_pin_15a"
+            ] or 0
+        )
+
+        five_pin_total = int(
+            row[
+                "registration__site_allocation__event_site__site__powerbox__has_32a_5pin"
+            ]
         )
 
         caravan_used = row["caravan_used"] or 0
         three_pin_used = row["three_pin_used"] or 0
 
         lookup[(powerbox_id, event_id)] = {
-            "powerbox": (
-                row["registration__site_allocation__event_site__site__powerbox__power_box_name"]
-            ),
+            "powerbox": row[
+                "registration__site_allocation__event_site__site__powerbox__power_box_name"
+            ],
             "fair_16a": {
                 "used": caravan_used,
                 "total": caravan_total,
@@ -2967,9 +3157,57 @@ def get_powerbox_free_sockets_by_event():
                 "total": three_pin_total,
                 "free": max(three_pin_total - three_pin_used, 0),
             },
+            "fair_32a": {
+                "used": 0,
+                "total": five_pin_total,
+                "free": five_pin_total,
+            },
         }
 
+    # --------------------------------------------------
+    # 32A usage: count approved connections against
+    # their specifically assigned EventPower.
+    # --------------------------------------------------
+
+    five_pin_usage = (
+        SiteAllocation.objects
+        .filter(
+            event_power__isnull=False,
+            stall_registration__in=current_fair_registrations,
+            stall_registration__power_connections__connection_type="fair_32a_5pin",
+            stall_registration__power_connections__approval_status="approved",
+            event_power__power_box__has_32a_5pin=True,
+        )
+        .values(
+            "event_power__power_box_id",
+            "event_power__event_id",
+        )
+        .annotate(
+            used=Sum(
+                "stall_registration__power_connections__quantity"
+            )
+        )
+    )
+
+    for row in five_pin_usage:
+
+        key = (
+            row["event_power__power_box_id"],
+            row["event_power__event_id"],
+        )
+
+        if key in lookup:
+            used = row["used"] or 0
+            total = lookup[key]["fair_32a"]["total"]
+
+            lookup[key]["fair_32a"] = {
+                "used": used,
+                "total": total,
+                "free": max(total - used, 0),
+            }
+
     return lookup
+
 
 def redirect_back(request, fallback='fairs:messages-dashboard'):
     """

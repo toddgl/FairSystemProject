@@ -81,7 +81,7 @@ from .forms import (
     AdditionalSiteReqForm,
     StallRegistrationStallholderEditForm,
     FoodRegistrationStallholderEditForm,
-    StallRegistrtionConvenerEditForm,
+    StallRegistrationConvenerEditForm,
     FoodRegistrationConvenerEditForm,
     RegistrationDiscountForm,
 )
@@ -581,7 +581,9 @@ def stall_registration_cancel_view(request, pk):
 
 def stall_registration_update_view(request, pk):
 
-    success_url = reverse_lazy('registration:stallregistration-dashboard')
+    success_url = reverse_lazy(
+        'registration:stallregistration-dashboard'
+    )
 
     obj = get_object_or_404(StallRegistration, pk=pk)
 
@@ -593,28 +595,18 @@ def stall_registration_update_view(request, pk):
         instance=obj,
     )
 
-    billing = None
-
     # ---------- INITIAL LOAD ----------
     if request.method == "GET":
-        billing = RegistrationBillingService(
-            obj.fair
-        ).calculate(obj)
-
+        billing = form.calculate_cost()
         context["billing"] = billing
 
     # ---------- HTMX PREVIEW ----------
-    if request.htmx and form.is_bound and "update_application" not in request.POST:
-
-        if form.is_valid():
-            preview = form.build_registration_preview()
-        else:
-            # fallback to instance + partial cleaned data
-            preview = form.instance
-
-        billing = RegistrationBillingService(
-            preview.fair
-        ).calculate(preview)
+    if (
+        request.htmx
+        and form.is_bound
+        and "update_application" not in request.POST
+    ):
+        billing = form.calculate_cost()
 
         return TemplateResponse(
             request,
@@ -626,20 +618,23 @@ def stall_registration_update_view(request, pk):
         )
 
     # ---------- SAVE ----------
-    if request.method == "POST" and form.is_valid() and "update_application" in request.POST:
+    if (
+        request.method == "POST"
+        and form.is_valid()
+        and "update_application" in request.POST
+    ):
 
         registration, billing = update_registration(
             form,
             obj,
         )
 
-        sync_power_connections(registration)
-
         if registration.selling_food:
-            # 1. Manually resolve the URL path
-            target_url = reverse("registration:food-registration", args=[registration.id])
+            target_url = reverse(
+                "registration:food-registration",
+                args=[registration.id]
+            )
 
-            # 2. Create an empty response and add the HTMX header
             response = HttpResponse()
             response["HX-Redirect"] = target_url
             return response
@@ -835,29 +830,64 @@ class StallCategoryDetailUpdateView(PermissionRequiredMixin, UpdateView):
 
 
 @login_required
-@permission_required('registration.view_stallregistration', raise_exception=True)
+@permission_required(
+    'registration.view_stallregistration',
+    raise_exception=True
+)
 def myfair_dashboard_view(request):
     """
     Stallholders Myfair dashboard
     """
 
     template = "myfair/myfair_dashboard.html"
-    comment_filter_message = 'Showing current comments of the current fair'
-    current_fairs = StallRegistration.objects.filter(fair__is_activated=True)
+    comment_filter_message = (
+        'Showing current comments of the current fair'
+    )
+
+    current_fairs = StallRegistration.objects.filter(
+        fair__is_activated=True
+    )
+
     commentfilterform = CommentFilterForm(request.POST or None)
     commentform = RegistrationCommentForm(request.POST or None)
     replyform = CommentReplyForm(request.POST or None)
-    # list of active parent comments
+
     current_fair = Fair.currentfairmgr.all().last()
-    comments = RegistrationComment.objects.filter(stallholder=request.user, is_archived=False, convener_only_comment=False, comment_parent__isnull=True, fair=current_fair.id)
-    try:
-        # Use prefetch_related to bring through the site allocation data associated with the stall registration
-        myfair_list = StallRegistration.registrationcurrentmgr.filter(stallholder=request.user).prefetch_related(
-            'site_allocation').all()
-    except ObjectDoesNotExist:
-        myfair_list = StallRegistration.registrationcurrentmgr.filter(stallholder=request.user)
-    payment_history_list = PaymentHistory.paymenthistorycurrentmgr.get_stallholder_payment_history( stallholder=request.user).exclude(payment_status=PaymentHistory.SUPERCEDED)
-    discounts = DiscountItem.discountitemmgr.get_stallholder_discounts(stallholder=request.user)
+
+    comments = RegistrationComment.objects.filter(
+        stallholder=request.user,
+        is_archived=False,
+        convener_only_comment=False,
+        comment_parent__isnull=True,
+        fair=current_fair.id,
+    )
+
+    myfair_list = (
+        StallRegistration.registrationcurrentmgr
+        .filter(stallholder=request.user)
+        .prefetch_related(
+            'power_connections',
+            'site_allocation__event_site__site__zone',
+            'site_allocation__event_site__event',
+        )
+    )
+
+    payment_history_list = (
+        PaymentHistory.paymenthistorycurrentmgr
+        .get_stallholder_payment_history(
+            stallholder=request.user
+        )
+        .exclude(
+            payment_status=PaymentHistory.SUPERCEDED
+        )
+    )
+
+    discounts = (
+        DiscountItem.discountitemmgr
+        .get_stallholder_discounts(
+            stallholder=request.user
+        )
+    )
 
     return TemplateResponse(request, template, {
         'payment_histories': payment_history_list,
@@ -1253,7 +1283,7 @@ def convener_stall_registration_detail_view(request, id):
 
 class StallRegistrationSaveView(UpdateView):
     model = StallRegistration
-    form_class = StallRegistrtionConvenerEditForm
+    form_class = StallRegistrationConvenerEditForm
     template_name = "stallregistration/model_form.html"
 
     def form_valid(self, form):
@@ -1285,7 +1315,7 @@ class StallRegistrationSaveView(UpdateView):
 
 class StallRegistrationSaveView(UpdateView):
     model = StallRegistration
-    form_class = StallRegistrtionConvenerEditForm
+    form_class = StallRegistrationConvenerEditForm
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()

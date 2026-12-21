@@ -87,7 +87,7 @@ def create_generator_connections(year=2027, dry_run=False):
                     connection_type=PowerConnectionType.GENERATOR_REQUEST,
                     defaults={
                         "quantity": 1,
-                        "generator_status": GeneratorApprovalStatus.PENDING,
+                        "approval_status": GeneratorApprovalStatus.PENDING,
                     },
                 )
 

@@ -26,6 +26,10 @@ from registration.forms import (
 
 from registration.services.billing import RegistrationBillingService
 
+from registration.services.power_connections import (
+    sync_power_connections,
+)
+
 def build_update_context(request, registration):
 
     stallholder = registration.stallholder
@@ -115,23 +119,35 @@ def ensure_food_registration(registration):
         },
     )
 
+
+
 def update_registration(form, instance):
+    """
+    Save the registration, synchronise its power connections,
+    then calculate the final billing from the saved data.
+    """
 
-    # form already validated
+    # Save the submitted registration fields first.
     registration = form.save(commit=False)
+    registration.save()
+    form.save_m2m()
 
+    # Update PowerConnection records to match the saved selection.
+    sync_power_connections(registration)
+
+    # Calculate billing using the updated PowerConnection records.
     billing_service = RegistrationBillingService(
         registration.fair
     )
 
     billing = billing_service.calculate(registration)
 
+    # Store the final calculated amount.
     registration.total_charge = billing["total"]
-
-    registration.save()
-    form.save_m2m()
+    registration.save(update_fields=["total_charge"])
 
     return registration, billing
+
 
 def update_registration_from_form(form, instance, *, amended_by=None):
     """

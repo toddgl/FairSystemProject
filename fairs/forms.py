@@ -854,7 +854,7 @@ class DashboardSiteFilterForm(Form):
 
 class PowerBoxCreateForm(ModelForm):
     """
-    Form for Creating a new zone
+    Form for creating a new PowerBox.
     """
 
     class Meta:
@@ -865,8 +865,11 @@ class PowerBoxCreateForm(ModelForm):
             'socket_count',
             'caravan_socket_16a',
             'three_pin_15a',
+            'has_32a_5pin',
             'max_load',
-            'zone']
+            'zone',
+        ]
+
         widgets = {
             'power_box_name': TextInput(attrs={
                 'class': "form-control",
@@ -886,12 +889,15 @@ class PowerBoxCreateForm(ModelForm):
             'caravan_socket_16a': NumberInput(attrs={
                 'class': "form-control",
                 'style': 'max-width: 100px;',
-                'placeholder': 'Caravan 16a Socket Quantity'
+                'placeholder': 'Caravan 16A Socket Quantity'
             }),
             'three_pin_15a': NumberInput(attrs={
                 'class': "form-control",
                 'style': 'max-width: 100px;',
-                'placeholder': 'Three Pin 15a Socket Quantity'
+                'placeholder': 'Three Pin 15A Socket Quantity'
+            }),
+            'has_32a_5pin': CheckboxInput(attrs={
+                'class': 'form-check-input',
             }),
             'max_load': NumberInput(attrs={
                 'class': 'form-control',
@@ -906,12 +912,18 @@ class PowerBoxCreateForm(ModelForm):
 
     def __init__(self, *args, **kwargs):
         self.created_by = kwargs.pop('created_by', None)
-        super(PowerBoxCreateForm, self).__init__(*args, **kwargs)
+        super().__init__(*args, **kwargs)
 
     def clean_power_box_name(self):
         power_box_name = self.cleaned_data['power_box_name']
-        if PowerBox.objects.filter(power_box_name=power_box_name).exists():
-            raise forms.ValidationError("This Powerbox has already been created.")
+
+        if PowerBox.objects.filter(
+            power_box_name=power_box_name
+        ).exists():
+            raise forms.ValidationError(
+                "This Powerbox has already been created."
+            )
+
         return power_box_name
 
 
@@ -928,6 +940,7 @@ class PowerBoxUpdateDetailForm(ModelForm):
             'socket_count',
             'caravan_socket_16a',
             'three_pin_15a',
+            'has_32a_5pin',
             'max_load',
             'zone']
         widgets = {
@@ -955,6 +968,9 @@ class PowerBoxUpdateDetailForm(ModelForm):
                 'class': "form-control",
                 'style': 'max-width: 100px;',
                 'placeholder': 'Three Pin 15a Socket Quantity'
+            }),
+            'has_32a_5pin': CheckboxInput(attrs={
+                'class': 'form-check-input',
             }),
             'max_load': NumberInput(attrs={
                 'class': 'form-control',

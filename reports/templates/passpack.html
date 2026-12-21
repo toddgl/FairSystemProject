@@ -1,4 +1,3 @@
-https://martinboroughfair.org.nz/terms-and-conditions/<!DOCTYPE html>
 {% load static %}
 {% load getpower_trestle_tag %}
 
@@ -95,54 +94,99 @@ https://martinboroughfair.org.nz/terms-and-conditions/<!DOCTYPE html>
     </div>
   {% endif %}
   {% if has_power_result %}
-  <h5>Power</h5>
+    <h5>Power</h5>
 
-  {% if is_generator %}
-    <p><strong>Power source:</strong> Generator</p>
+    {% if is_generator %}
+      <p><strong>Power source:</strong> Generator</p>
 
-    {% if generator_approval_record_missing %}
-      <p><strong>Approval status:</strong>
-        No generator approval record found. Please contact the Fair.
-      </p>
-    {% else %}
-      {% for generator in generator_requests %}
+      {% if generator_approval_record_missing %}
         <p>
           <strong>Approval status:</strong>
-          {{ generator.generator_status }}
+          No generator approval record found. Please contact the Fair.
         </p>
-      {% endfor %}
-    {% endif %}
+      {% else %}
+        {% for generator in generator_requests %}
+          <p>
+            <strong>Approval status:</strong>
+            {{ generator.approval_status }}
+          </p>
 
-  {% elif is_fair_power %}
-    <p>
-      <strong>Power supply:</strong>
-      {{ powerbox_description }}
-    </p>
-
-    <table class="power-table">
-      <thead>
-        <tr>
-          <th>Connection type</th>
-          <th>Quantity</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for connection in power_connection_details %}
-          <tr>
-            <td>{{ connection.connection_type }}</td>
-            <td>{{ connection.quantity }}</td>
-          </tr>
-        {% empty %}
-          <tr>
-            <td colspan="2">
-              No Fair-supplied connection details recorded.
-            </td>
-          </tr>
+          {% if generator.approval_notes %}
+            <p>
+              <strong>Approval notes:</strong>
+              {{ generator.approval_notes }}
+            </p>
+          {% endif %}
         {% endfor %}
-      </tbody>
-    </table>
+      {% endif %}
+
+    {% elif is_fair_power %}
+      <p>
+        <strong>Power supply:</strong>
+        {{ powerbox_description }}
+      </p>
+
+      <table class="power-table">
+        <thead>
+          <tr>
+            <th>Connection type</th>
+            <th>Quantity</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for connection in power_connection_details %}
+            <tr>
+              <td>{{ connection.connection_type }}</td>
+              <td>{{ connection.quantity }}</td>
+            </tr>
+          {% empty %}
+            {% if not fair_32a_5pin_requests %}
+              <tr>
+                <td colspan="2">
+                  No Fair-supplied connection details recorded.
+                </td>
+              </tr>
+            {% endif %}
+        {% endfor %}
+        </tbody>
+      </table>
+
+      {# 32A approval information #}
+
+      {% if fair_32a_approval_record_missing %}
+        <h6 class="mt-3">32A 5-Pin Power Connection Approval</h6>
+        <p>
+          <strong>Approval status:</strong>
+          No 32A approval record found. Please contact the Fair.
+        </p>
+      {% else %}
+        {% for connection in fair_32a_5pin_requests %}
+          <h6 class="mt-3">32A 5-Pin Power Connection Approval</h6>
+
+          <p>
+            <strong>Approval status:</strong>
+            {{ connection.approval_status }}
+          </p>
+
+          {% if connection.approved_at %}
+            <p>
+              <strong>Approved date:</strong>
+              {{ connection.approved_at|date:"d F Y" }}
+            </p>
+          {% endif %}
+
+          {% if connection.approval_notes %}
+            <p>
+              <strong>Approval notes:</strong>
+              {{ connection.approval_notes }}
+            </p>
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+
+    {% endif %}
   {% endif %}
-{% endif %}
+
   {% if stall_registration.selling_food %}
   <h5>Selling Food Products</h5>
   <p>

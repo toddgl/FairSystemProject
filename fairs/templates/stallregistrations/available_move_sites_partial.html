@@ -56,6 +56,22 @@
                                         {% endif %}
                                     </div>
 
+                                    <div class="mb-1">
+                                        <strong>32A 5-Pin:</strong>
+
+                                        {% if site.powerbox_info.fair_32a.free > 0 %}
+                                            <span class="badge bg-success">
+                                                {{ site.powerbox_info.fair_32a.free }} available /
+                                                {{ site.powerbox_info.fair_32a.total }}
+                                            </span>
+                                        {% else %}
+                                            <span class="badge bg-danger">
+                                                0 available /
+                                                {{ site.powerbox_info.fair_32a.total }}
+                                            </span>
+                                        {% endif %}
+                                    </div>
+
                                     <small class="text-muted d-block">
                                         {{ site.powerbox_info.powerbox }}
                                     </small>

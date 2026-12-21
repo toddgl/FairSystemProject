@@ -49,6 +49,7 @@ class GeneratorApprovalStatus(models.TextChoices):
 class PowerConnectionType(models.TextChoices):
     FAIR_16A = "fair_16a", "Fair Supplied 16A Caravan Socket"
     FAIR_15A = "fair_15a", "Fair Supplied 15A Three Pin"
+    FAIR_32A_5PIN = "fair_32a_5pin", "Fair Supplied 32A 5-Pin"
     SOLID_STATE = "solid_state", "Solid State Power Source"
     GENERATOR_REQUEST = "generator", "Generator (Approval Required)"
 
@@ -472,6 +473,10 @@ class StallRegistration(models.Model):
 
     caravan_socket_16a = models.PositiveSmallIntegerField(default=0)
     three_pin_15a = models.PositiveSmallIntegerField(default=0)
+    fair_32a_5pin = models.BooleanField(
+        default=False,
+        verbose_name="32A 5-Pin Connection Required",
+    )
 
     generator_approval_requested = models.BooleanField(default=False)
 
@@ -651,54 +656,63 @@ class PowerConnection(models.Model):
     quantity = models.PositiveIntegerField(default=1)
 
     # ✅ Generator approval workflow
-    generator_status = models.CharField(
+    approval_status = models.CharField(
         max_length=20,
         choices=GeneratorApprovalStatus.choices,
         default=GeneratorApprovalStatus.NOT_REQUIRED,
     )
 
-    generator_approved_by = models.ForeignKey(
+    approved_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
-        related_name="approved_generators",
+        related_name="approved_power_connections",
     )
 
-    generator_approved_at = models.DateTimeField(
+    approved_at = models.DateTimeField(
         null=True,
         blank=True,
     )
 
-    generator_notes = models.TextField(blank=True)
+    approval_notes = models.TextField(blank=True)
 
     def __str__(self):
-        return f"{self.registration} - {self.connection_type} x {self.quantity}"
+        return (
+            f"{self.registration} -"
+            f"{self.connection_type} x {self.quantity}"
+        )
 
     def requires_approval(self):
-        return self.connection_type == PowerConnectionType.GENERATOR_REQUEST
+        return self.connection_type in {
+            PowerConnectionType.GENERATOR_REQUEST,
+            PowerConnectionType.FAIR_32A_5PIN,
+        }
 
     def save(self, *args, **kwargs):
-        if (
-                self.connection_type
-                == PowerConnectionType.GENERATOR_REQUEST
-        ):
-            if (
-                    self.generator_status
-                    == GeneratorApprovalStatus.NOT_REQUIRED
-            ):
-                self.generator_status = (
-                    GeneratorApprovalStatus.PENDING
-                )
+        if self.requires_approval():
+            if self.approval_status == GeneratorApprovalStatus.NOT_REQUIRED:
+                self.approval_status = GeneratorApprovalStatus.PENDING
         else:
-            self.generator_status = (
-                GeneratorApprovalStatus.NOT_REQUIRED
-            )
-            self.generator_approved_by = None
-            self.generator_approved_at = None
-            self.generator_notes = ""
+            self.approval_status = GeneratorApprovalStatus.NOT_REQUIRED
+            self.approved_by = None
+            self.approved_at = None
+            self.approval_notes = ""
 
         super().save(*args, **kwargs)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                check=(
+                        ~models.Q(
+                        connection_type=PowerConnectionType.FAIR_32A_5PIN
+                    )
+                    | models.Q(quantity=1)
+                ),
+                name="power_connection_32a_quantity_max_one",
+            ),
+        ]
 
 
 class CommentType(models.Model):

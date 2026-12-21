@@ -415,7 +415,6 @@ class Old_InvoiceItemManager(models.Manager):
                 price_rate = InventoryItemFair.objects.get(fair=registration.fair.id,
                                                            inventory_item=site_size).price_rate
                 site_cost = price_rate * site_price
-                print('Site Size', site_price, price_rate, site_cost)
                 total_cost = total_cost + site_cost
         except ObjectDoesNotExist as e:
             db_logger.error('For Stall Registration ID ' + str(
@@ -436,7 +435,6 @@ class Old_InvoiceItemManager(models.Manager):
         for field_name in fields_to_check:
             field_value = getattr(registration, field_name, None)
             if field_value is not None:
-                print(registration, field_name, field_value)
                 if field_name == 'stall_category':
                     if field_value.has_inventory_item:
                         category_price = InventoryItemFair.objects.get(fair=registration.fair.id,
@@ -444,7 +442,6 @@ class Old_InvoiceItemManager(models.Manager):
                         price_rate = InventoryItemFair.objects.get(fair=registration.fair.id,
                                                                    inventory_item_id=field_value.inventory_item.id).price_rate
                         category_cost = category_price * price_rate
-                        print('Category', category_price, price_rate, category_cost)
                         total_cost = total_cost + category_cost
                         try:
                             InvoiceItem.objects.create(invoice=invoice,
@@ -458,7 +455,6 @@ class Old_InvoiceItemManager(models.Manager):
                                             extra={'custom_category': 'Invoicing'})
                     else:
                         category_cost = decimal.Decimal(0.00)
-                        print('Category', category_cost)
 
                 if field_name == 'trestle_quantity':
                     if field_value > 0:
@@ -468,7 +464,6 @@ class Old_InvoiceItemManager(models.Manager):
                         price_rate = InventoryItemFair.objects.get(fair=registration.fair.id,
                                                                    inventory_item__item_name='Trestle Table').price_rate
                         total_trestle_cost = price_rate * trestle_price * decimal.Decimal(field_value)
-                        print("Trestle", total_trestle_cost)
                         total_cost = total_cost + total_trestle_cost
                         try:
                             InvoiceItem.objects.create(invoice=invoice,
@@ -482,7 +477,6 @@ class Old_InvoiceItemManager(models.Manager):
                                             extra={'custom_category': 'Invoicing'})
                     else:
                         total_trestle_cost = decimal.Decimal(0.00)
-                        print("No Trestles", total_trestle_cost)
 
                 if field_name == 'vehicle_length':
                     if field_value is not None and field_value > 6:
@@ -492,7 +486,6 @@ class Old_InvoiceItemManager(models.Manager):
                         price_rate = InventoryItemFair.objects.get(fair=registration.fair.id,
                                                                    inventory_item__item_name='Over 6m vehicle on site').price_rate
                         total_vehicle_cost = price_rate * vehicle_price
-                        print("Vehicle", total_vehicle_cost)
                         total_cost = total_cost + total_vehicle_cost
                         try:
                             InvoiceItem.objects.create(invoice=invoice,
@@ -506,7 +499,6 @@ class Old_InvoiceItemManager(models.Manager):
                                             extra={'custom_category': 'Invoicing'})
                     else:
                         total_vehicle_cost = decimal.Decimal(0.00)
-                        print("No Vehicle", total_vehicle_cost)
 
                 if field_name == 'power_required':
                     if field_value:
@@ -517,7 +509,6 @@ class Old_InvoiceItemManager(models.Manager):
                             price_rate = InventoryItemFair.objects.get(fair=registration.fair.id,
                                                                        inventory_item__item_name='Power Point').price_rate
                             power_cost = price_rate * power_price
-                            print('Power', power_price, price_rate, power_cost)
                             total_cost = total_cost + power_cost
                             InvoiceItem.objects.create(invoice=invoice,
                                                        inventory_item=inventory_item,
@@ -530,7 +521,6 @@ class Old_InvoiceItemManager(models.Manager):
                                             extra={'custom_category': 'Invoicing'})
                     else:
                         power_cost = decimal.Decimal(0.00)
-                        print('No Power', power_cost)
 
                 if field_name == 'multi_site':
                     total_additional_site_costs = decimal.Decimal(0.00)
@@ -543,15 +533,12 @@ class Old_InvoiceItemManager(models.Manager):
                                 price_rate = InventoryItemFair.objects.get(fair=registration.fair.id,
                                                                            inventory_item__id=additional_site.site_size.id).price_rate
                                 additional_site_costs = price_rate * site_price * additional_site.site_quantity
-                                print('Additional Sites', additional_site.site_size, site_price, price_rate,
-                                      additional_site.site_quantity)
                                 total_additional_site_costs = total_additional_site_costs + additional_site_costs
                                 InvoiceItem.objects.create(invoice=invoice,
                                                            inventory_item=additional_site.site_size,
                                                            item_quantity= additional_site.site_quantity,
                                                            item_cost=additional_site_costs
                                                            )
-                            print("Total Additional Site Costs", total_additional_site_costs)
                             total_cost = total_cost + total_additional_site_costs
                         except Exception as e:  # It will catch other errors related to the cost determination.
                             db_logger.error('For Stall Application ID ' + str(

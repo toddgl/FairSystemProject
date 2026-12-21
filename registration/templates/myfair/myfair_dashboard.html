@@ -105,6 +105,74 @@
               <li class="list-group-item"><strong>Requiring Trestles:</strong> {{ registration.trestle_required|yesno:"Yes,No" }}</li>
               <li class="list-group-item"><strong>Vehicle on Site:</strong> {{ registration.vehicle_on_site|yesno:"Yes,No" }}</li>
               <li class="list-group-item"><strong>Power Source:</strong> {{ registration.power_source }}</li>
+
+              {% with approval_connections=registration.power_connections.all %}
+                {% for connection in approval_connections %}
+
+                    {% if connection.connection_type == "generator" or connection.connection_type == "fair_32a_5pin" %}
+
+                        {% if forloop.first %}
+                            <li class="list-group-item">
+                                <strong>Power Connection Approvals</strong>
+                            </li>
+                        {% endif %}
+
+                        <li class="list-group-item">
+                            <div class="card border-warning mb-2">
+
+                                <div class="card-header bg-warning-subtle">
+                                    <strong>
+                                        {% if connection.connection_type == "fair_32a_5pin" %}
+                                            32A 5-Pin Connection
+                                        {% else %}
+                                            Generator
+                                        {% endif %}
+                                    </strong>
+
+                                    <span class="badge
+                                        {% if connection.approval_status == 'approved' %}
+                                            bg-success
+                                        {% elif connection.approval_status == 'declined' %}
+                                            bg-danger
+                                        {% else %}
+                                            bg-warning text-dark
+                                        {% endif %}">
+                                        {{ connection.get_approval_status_display }}
+                                    </span>
+                                </div>
+
+                                <div class="card-body">
+
+                                    <p class="mb-1">
+                                        <strong>Quantity:</strong>
+                                        {{ connection.quantity }}
+                                    </p>
+
+                                    {% if connection.approved_at %}
+                                        <p class="mb-1">
+                                            <strong>Decision date:</strong>
+                                            {{ connection.approved_at|date:"d M Y H:i" }}
+                                        </p>
+                                    {% endif %}
+
+                                    {% if connection.approval_notes %}
+                                        <div class="alert alert-light border mt-2 mb-0">
+                                            <strong>Approval notes / conditions:</strong>
+                                            <p class="mb-0">
+                                                {{ connection.approval_notes|linebreaksbr }}
+                                            </p>
+                                        </div>
+                                    {% endif %}
+
+                                </div>
+                            </div>
+                        </li>
+
+                    {% endif %}
+
+                {% endfor %}
+            {% endwith %}
+
               <li class="list-group-item"><strong>Total Cost:</strong> ${{ registration.total_charge }}</li>
             </ul>
             <div class="card-body">

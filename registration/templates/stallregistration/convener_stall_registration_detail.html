@@ -154,27 +154,33 @@
             <div class="card mb-3">
                 <div class="card-header bg-light">
                     <h5 class="mb-0 text-primary">
-                        Power Connections and Generator Approval
+                        Power Connections and Approval
                     </h5>
                 </div>
 
                 <div class="card-body">
                     {% for connection in power_connections %}
 
-                        {% if connection.connection_type == generator_connection_type %}
+                        {% if connection.connection_type == generator_connection_type or connection.connection_type == "fair_32a_5pin" %}
 
                             <div class="card mb-3 border-warning">
                                 <div class="card-header bg-warning-subtle">
-                                    <strong>Generator Approval Required</strong>
+                                    <strong>
+                                        {% if connection.connection_type == "fair_32a_5pin" %}
+                                            32A 5-Pin Connection Approval Required
+                                        {% else %}
+                                            Generator Approval Required
+                                        {% endif %}
+                                    </strong>
                                     <span class="badge
-                                        {% if connection.generator_status == 'approved' %}
+                                        {% if connection.approval_status == 'approved' %}
                                             bg-success
-                                        {% elif connection.generator_status == 'declined' %}
+                                        {% elif connection.approval_status == 'declined' %}
                                             bg-danger
                                         {% else %}
                                             bg-warning text-dark
                                         {% endif %}">
-                                        {{ connection.get_generator_status_display }}
+                                        {{ connection.get_approval_status_display }}
                                     </span>
                                 </div>
 
@@ -184,25 +190,25 @@
                                         {{ connection.quantity }}
                                     </p>
 
-                                    {% if connection.generator_approved_by %}
+                                    {% if connection.approved_by %}
                                         <p>
                                             <strong>Last decision by:</strong>
-                                            {{ connection.generator_approved_by }}
+                                            {{ connection.approved_by }}
                                         </p>
                                     {% endif %}
 
-                                    {% if connection.generator_approved_at %}
+                                    {% if connection.approved_at %}
                                         <p>
                                             <strong>Decision date:</strong>
-                                            {{ connection.generator_approved_at|date:"d M Y H:i" }}
+                                            {{ connection.approved_at|date:"d M Y H:i" }}
                                         </p>
                                     {% endif %}
 
-                                    {% if connection.generator_notes %}
+                                    {% if connection.approval_notes %}
                                         <div class="alert alert-light border">
                                             <strong>Approval notes / conditions:</strong>
                                             <p class="mb-0">
-                                                {{ connection.generator_notes|linebreaksbr }}
+                                                {{ connection.approval_notes|linebreaksbr }}
                                             </p>
                                         </div>
                                     {% endif %}
@@ -219,17 +225,17 @@
 
                                         <div class="mb-3">
                                             <label class="form-label"
-                                                   for="generator_status_{{ connection.pk }}">
+                                                   for="approval_status_{{ connection.pk }}">
                                                 Approval decision
                                             </label>
 
                                             <select class="form-select"
-                                                    name="generator_status"
-                                                    id="generator_status_{{ connection.pk }}"
+                                                    name="approval_status"
+                                                    id="approval_status_{{ connection.pk }}"
                                                     required>
                                                 {% for value, label in generator_status_choices %}
                                                     <option value="{{ value }}"
-                                                        {% if connection.generator_status == value %}
+                                                        {% if connection.approval_status == value %}
                                                             selected
                                                         {% endif %}>
                                                         {{ label }}
@@ -240,22 +246,22 @@
 
                                         <div class="mb-3">
                                             <label class="form-label"
-                                                   for="generator_notes_{{ connection.pk }}">
+                                                   for="approval_notes_{{ connection.pk }}">
                                                 Approval notes / conditions
                                             </label>
 
                                             <textarea class="form-control"
-                                                      name="generator_notes"
-                                                      id="generator_notes_{{ connection.pk }}"
+                                                      name="approval_notes"
+                                                      id="approval_notes_{{ connection.pk }}"
                                                       rows="4"
-                                                      placeholder="Record approval conditions or reasons for declining">{{ connection.generator_notes }}</textarea>
+                                                      placeholder="Record approval conditions or reasons for declining">{{ connection.approval_notes }}</textarea>
                                         </div>
 
                                         <button type="submit"
                                                 name="save_generator_approval"
                                                 value="1"
                                                 class="btn btn-primary">
-                                            Save Generator Decision
+                                            Save Approval Decision
                                         </button>
                                     </form>
                                 </div>

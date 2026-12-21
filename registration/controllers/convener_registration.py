@@ -44,7 +44,7 @@ from registration.services.billing import (
 )
 
 from registration.forms import (
-    StallRegistrtionConvenerEditForm,
+    StallRegistrationConvenerEditForm,
     FoodRegistrationConvenerEditForm,
     CommentFilterForm,
     RegistrationCommentForm,
@@ -230,7 +230,7 @@ class ConvenerRegistrationController:
         return (
             PowerConnection.objects
             .filter(registration=self.registration)
-            .select_related("generator_approved_by")
+            .select_related("approved_by")
             .order_by("id")
         )
 
@@ -342,7 +342,7 @@ class ConvenerRegistrationController:
 
         if form is None:
 
-            form = StallRegistrtionConvenerEditForm(
+            form = StallRegistrationConvenerEditForm(
                 instance=self.registration
             )
 
@@ -750,7 +750,7 @@ class ConvenerRegistrationController:
 
     def handle_htmx(self):
 
-        form = StallRegistrtionConvenerEditForm(
+        form = StallRegistrationConvenerEditForm(
             self.request.POST,
             self.request.FILES,
             instance=self.registration,
@@ -855,7 +855,7 @@ class ConvenerRegistrationController:
 
     def handle_post(self):
 
-        form = StallRegistrtionConvenerEditForm(
+        form = StallRegistrationConvenerEditForm(
             self.request.POST,
             self.request.FILES,
             instance=self.registration,
@@ -947,19 +947,32 @@ class ConvenerRegistrationController:
     # ==================================================
 
     def handle_generator_approval(self):
-        connection_id = self.request.POST.get("connection_id")
-        status = self.request.POST.get("generator_status")
-        notes = self.request.POST.get("generator_notes", "").strip()
 
-        # Only permit a connection belonging to this registration.
+        connection_id = self.request.POST.get("connection_id")
+
+        # Accept the existing form field names while supporting
+        # the generic approval field names.
+        status = (
+                self.request.POST.get("approval_status")
+                or self.request.POST.get("generator_status")
+        )
+
+        notes = (
+                self.request.POST.get("approval_notes")
+                or self.request.POST.get("generator_notes", "")
+        ).strip()
+
+        # Only allow generator and 32A connections.
         connection = get_object_or_404(
             PowerConnection,
             pk=connection_id,
             registration=self.registration,
-            connection_type=PowerConnectionType.GENERATOR_REQUEST,
+            connection_type__in=[
+                PowerConnectionType.GENERATOR_REQUEST,
+                PowerConnectionType.FAIR_32A_5PIN,
+            ],
         )
 
-        # Never accept NOT_REQUIRED for a generator request.
         allowed_statuses = {
             GeneratorApprovalStatus.PENDING,
             GeneratorApprovalStatus.APPROVED,
@@ -969,34 +982,35 @@ class ConvenerRegistrationController:
         if status not in allowed_statuses:
             messages.error(
                 self.request,
-                "Please select a valid generator approval status.",
+                "Please select a valid approval status.",
             )
             return self.render()
 
-        # Save the decision and its associated notes together.
-        connection.generator_status = status
-        connection.generator_notes = notes
+        # Save approval decision and notes.
+        connection.approval_status = status
+        connection.approval_notes = notes
 
         if status in {
             GeneratorApprovalStatus.APPROVED,
             GeneratorApprovalStatus.DECLINED,
         }:
-            connection.generator_approved_by = self.request.user
-            connection.generator_approved_at = timezone.now()
+            connection.approved_by = self.request.user
+            connection.approved_at = timezone.now()
+
         else:
-            # Pending means no current final decision.
-            connection.generator_approved_by = None
-            connection.generator_approved_at = None
+            connection.approved_by = None
+            connection.approved_at = None
 
         connection.save()
 
         messages.success(
             self.request,
-            "Generator approval details have been saved.",
+            "Power connection approval details have been saved.",
         )
 
         response = HttpResponse()
         response["HX-Refresh"] = "true"
+
         return response
 
     # ==================================================

@@ -325,7 +325,6 @@ class ZoneMap(models.Model):
             raise ValueError("ZoneMap must have a year before saving.")
         super().save(*args, **kwargs)
 
-
 class PowerBox(models.Model):
     """
     Description: Store the details of the power boxes used to provide power to stallholders
@@ -338,6 +337,12 @@ class PowerBox(models.Model):
     socket_count = models.IntegerField()
     caravan_socket_16a = models.PositiveSmallIntegerField(default=0)
     three_pin_15a = models.PositiveSmallIntegerField(default=0)
+
+    has_32a_5pin = models.BooleanField(
+        default=False,
+        verbose_name="32A 5-Pin Outlet Available"
+    )
+
     max_load = models.DecimalField(max_digits=10, decimal_places=4)
     zone = models.ForeignKey(
         Zone,
@@ -347,10 +352,20 @@ class PowerBox(models.Model):
     )
     date_created = models.DateTimeField(auto_now_add=True)
     date_updated = models.DateTimeField(auto_now=True)
-    created_by = models.ForeignKey(CustomUser, related_name='powerbox_created_by',
-                                   on_delete=models.SET_NULL, blank=True, null=True)
-    updated_by = models.ForeignKey(CustomUser, related_name='powerbox_updated_by',
-                                   on_delete=models.SET_NULL, blank=True, null=True)
+    created_by = models.ForeignKey(
+        CustomUser,
+        related_name='powerbox_created_by',
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True
+    )
+    updated_by = models.ForeignKey(
+        CustomUser,
+        related_name='powerbox_updated_by',
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True
+    )
 
     def __str__(self):
         return self.power_box_name

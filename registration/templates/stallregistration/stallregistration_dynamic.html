@@ -55,6 +55,17 @@
                     </div>
                 </div>
 
+                <div class="mb-3 form-check">
+                    {{ registrationform.fair_32a_5pin }}
+                    {{ registrationform.fair_32a_5pin.label_tag }}
+                    {{ registrationform.fair_32a_5pin.errors }}
+
+                    <div class="form-text">
+                        A 32A 5-pin connection requires approval by the Fair Convener.
+                        Only one connection is available per PowerBox.
+                    </div>
+                </div>
+
             </div>
 
         {% endif %}

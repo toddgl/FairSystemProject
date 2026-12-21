@@ -126,25 +126,37 @@ class RegistrationBillingService:
                 )
             )
 
+
+
         # ---------------- POWER ----------------
 
         power_qty = 0
+        request_32a = False
 
         if (
-                registration.uses_electrical_equipment
-                and registration.power_source == "fair"
+            registration.uses_electrical_equipment
+            and registration.power_source == "fair"
         ):
             if power_quantities is not None:
-                # New registration: use quantities supplied by the form.
-                power_qty = sum(
-                    power_quantities.values()
+                # Application preview: use values supplied by the form.
+                # A requested 32A connection is included whether
+                # or not it has been approved.
+                power_qty = (
+                    power_quantities.get("fair_16a", 0)
+                    + power_quantities.get("fair_15a", 0)
+                )
+
+                request_32a = power_quantities.get(
+                    "fair_32a_5pin", False
                 )
 
             elif self._is_persisted(registration):
-                # Existing registration: use saved PowerConnection records.
+                # Invoice calculation: use saved PowerConnection records.
+                power_connections = registration.power_connections.all()
+
                 power_qty = sum(
                     connection.quantity
-                    for connection in registration.power_connections.filter(
+                    for connection in power_connections.filter(
                         connection_type__in=[
                             "fair_16a",
                             "fair_15a",
@@ -152,6 +164,13 @@ class RegistrationBillingService:
                     )
                 )
 
+                # Only approved 32A connections are invoiced.
+                request_32a = power_connections.filter(
+                    connection_type="fair_32a_5pin",
+                    approval_status="approved",
+                ).exists()
+
+        # Ordinary 16A and 15A connections.
         if power_qty:
             item, price = self._price_by_name("Power Point")
 
@@ -162,6 +181,21 @@ class RegistrationBillingService:
                     unit_cost=price,
                 )
             )
+
+        # Separate 32A 5-pin inventory item.
+        if request_32a:
+            item, price = self._price_by_name(
+                "32A 5-Pin Power Connection"
+            )
+
+            items.append(
+                BillableItem(
+                    inventory_item=item,
+                    quantity=Decimal(1),
+                    unit_cost=price,
+                )
+            )
+
 
         # ---------------- ADDITIONAL SITES ----------------
         additional_sites = []

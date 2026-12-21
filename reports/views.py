@@ -358,7 +358,7 @@ def marshall_zone_report(request, zone, event):
     )
 
     generator_status_labels = dict(
-        PowerConnection._meta.get_field('generator_status').choices
+        PowerConnection._meta.get_field('approval_status').choices
     )
 
     # Get the IDs of the registrations included in this report.
@@ -371,8 +371,8 @@ def marshall_zone_report(request, zone, event):
         'registration_id',
         'connection_type',
         'quantity',
-        'generator_status',
-        'generator_notes',
+        'approval_status',
+        'approval_notes',
     ).order_by('registration_id', 'id')
 
     # Group the power connections by registration.
@@ -442,13 +442,13 @@ def marshall_zone_report(request, zone, event):
             if generator_connections:
                 generator = generator_connections[0]
 
-                status = generator['generator_status']
+                status = generator['approval_status']
                 site['generator_approval_status'] = (
                     generator_status_labels.get(status, status or '')
                 )
 
                 site['generator_approval_notes'] = (
-                    generator['generator_notes'] or ''
+                    generator['approval_notes'] or ''
                 )
 
             else:
@@ -516,10 +516,13 @@ def trestle_distribution_report(request, event):
     return response
 
 
+
+
 def fair_passpack_generator(request, stallregistration):
     """
     Generate a fair passpack PDF for a stall registration,
-    including power connection details and generator approval.
+    including power connection details, generator approval
+    and 32A 5-pin approval.
     """
     report_date = datetime.datetime.now()
     current_fair = Fair.currentfairmgr.last()
@@ -544,23 +547,40 @@ def fair_passpack_generator(request, stallregistration):
 
     power_connection_details = []
     generator_requests = []
+    fair_32a_5pin_requests = []
 
-    # Process power connections ONLY in this loop.
     for connection in power_connections:
+
         connection_type = connection.get_connection_type_display()
 
+        # Generator approval.
         if connection.connection_type == "generator":
             generator_requests.append({
                 "connection_type": connection_type,
                 "quantity": connection.quantity,
                 "is_generator": True,
-                "generator_status":
-                    connection.get_generator_status_display(),
-                "generator_status_code":
-                    connection.generator_status,
-                "generator_notes": connection.generator_notes,
+                "approval_status":
+                    connection.get_approval_status_display(),
+                "approval_status_code":
+                    connection.approval_status,
+                "approval_notes": connection.approval_notes,
+                "approved_at": connection.approved_at,
             })
 
+        # Fair 32A 5-pin approval.
+        elif connection.connection_type == "fair_32a_5pin":
+            fair_32a_5pin_requests.append({
+                "connection_type": connection_type,
+                "quantity": connection.quantity,
+                "approval_status":
+                    connection.get_approval_status_display(),
+                "approval_status_code":
+                    connection.approval_status,
+                "approval_notes": connection.approval_notes,
+                "approved_at": connection.approved_at,
+            })
+
+        # Ordinary Fair-supplied connections.
         elif is_fair_power:
             power_connection_details.append({
                 "connection_type": connection_type,
@@ -648,6 +668,15 @@ def fair_passpack_generator(request, stallregistration):
         "generator_approval_record_missing": (
             is_generator and not generator_requests
         ),
+
+        # 32A approval information.
+        "fair_32a_5pin_requests": fair_32a_5pin_requests,
+        "fair_32a_approval_record_missing": (
+            is_fair_power and any(
+                connection["connection_type"] == "fair_32a_5pin"
+                for connection in power_connection_details
+            ) and not fair_32a_5pin_requests
+        ),
     }
 
     # Render PDF ONCE.
@@ -671,7 +700,6 @@ def fair_passpack_generator(request, stallregistration):
     )
 
     return response
-
 
 
 def stall_search_report(request, event):
