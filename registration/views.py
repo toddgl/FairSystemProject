@@ -307,6 +307,7 @@ def stall_registration_listview(request):
         .filter(**query_filters)
         .select_related("application_review")
         .prefetch_related(
+            "site_allocation__event_site__site__zone",
             "site_allocation",
             "additional_sites_required",
             "food_registration__food_licence",
@@ -349,7 +350,7 @@ def stall_registration_listview(request):
                     "application_review",
                 )
                 .prefetch_related(
-                    "event_site__site__zone",
+                    "site_allocation__event_site__site__zone",
                     "site_allocation",
                     "additional_sites_required",
                     "application_review__issue_types",
