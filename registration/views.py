@@ -216,8 +216,6 @@ def build_query_filters(params):
     if params.get("zone"):
         filters["site_allocation__event_site__site__zone"] = params["zone"]
 
-    print("Build Filters", filters)
-
     return filters
 
 def apply_special_filters(queryset, filters):
