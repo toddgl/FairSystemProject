@@ -23,6 +23,7 @@ from django.forms import (
 from fairs.models import (
     Fair,
     InventoryItem,
+    Zone,
 )
 
 from payment.models import (
@@ -1545,6 +1546,19 @@ class StallRegistrationFilterForm(Form):
         required=False,
         widget=Select(attrs={
             'class': 'form-control',
+            'style': 'max-width: 300px;',
+            'hx-trigger': 'change',
+            'hx-post': '.',
+            'hx-target': '#stallregistration_data',
+        })
+    )
+    zone = ModelChoiceField(
+        queryset=Zone.objects.all(),
+        empty_label='Show All',
+        label='Site Zones',
+        required=False,
+        widget=Select(attrs={
+            'class': 'form-select',
             'style': 'max-width: 300px;',
             'hx-trigger': 'change',
             'hx-post': '.',

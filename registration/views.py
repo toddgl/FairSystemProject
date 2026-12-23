@@ -147,11 +147,13 @@ def pagination_data(cards_per_page, queryset, request):
     return page_obj, page_range
 
 
-def generate_alert_message(fair, site_size, stallholder, booking_status):
+def generate_alert_message(fair, zone, site_size, stallholder, booking_status):
     """Generate the alert message based on filters."""
     parts = []
     if fair:
         parts.append(f"fair is {fair}")
+    if zone:
+        parts.append(f"zone is {zone}")
     if site_size:
         parts.append(f"site size is {site_size}")
     if stallholder:
@@ -182,10 +184,13 @@ def collect_filter_params(request):
         if form.is_valid():
             fair = form.cleaned_data.get('fair')
             site_size = form.cleaned_data.get('site_size')
+            zone = form.cleaned_data.get('zone')
             if fair:
                 params['fair'] = fair.pk
             if site_size:
                 params['site_size'] = site_size.pk
+            if zone:
+                params['zone'] = zone.pk
 
     return {k: v for k, v in params.items() if v not in [None, '', False]}
 
@@ -207,6 +212,11 @@ def build_query_filters(params):
 
     if params.get("site_size"):
         filters["site_size"] = params["site_size"]
+
+    if params.get("zone"):
+        filters["site_allocation__event_site__site__zone"] = params["zone"]
+
+    print("Build Filters", filters)
 
     return filters
 
@@ -290,24 +300,22 @@ def stall_registration_listview(request):
 
     # --- 3. Fetch base queryset ---
     if filter_params.get("time_filter"):
-        # Only consider the 'current' registrations if a time filter is applied
-        base_qs = StallRegistration.registrationcurrentmgr.filter(**query_filters)
+        base_qs = StallRegistration.registrationcurrentmgr.all()
     else:
-        base_qs = StallRegistration.objects.filter(**query_filters)
+        base_qs = StallRegistration.objects.all()
 
     filtered_data = (
         base_qs
         .filter(**query_filters)
-        .order_by("stall_category")
-        .select_related(
-            "application_review",
-        )
+        .select_related("application_review")
         .prefetch_related(
             "site_allocation",
             "additional_sites_required",
             "food_registration__food_licence",
             "application_review__issue_types",
         )
+        .distinct()
+        .order_by("stall_category", "pk")
     )
 
     # --- 4. Apply special logic filters (time-based, etc.) ---
@@ -321,6 +329,7 @@ def stall_registration_listview(request):
         generate_alert_message(
             filter_params.get('fair'),
             filter_params.get('site_size'),
+            filter_params.get('zone'),
             filter_params.get('stallholder'),
             filter_params.get('booking_status') or ("selling food" if filter_params.get('selling_food') else None),
         )
@@ -338,16 +347,19 @@ def stall_registration_listview(request):
             filtered_data = (
                 StallRegistration.objects
                 .filter(**query_filters)
-                .order_by("stall_category")
                 .select_related(
                     "application_review",
                 )
                 .prefetch_related(
+                    "event_site__site__zone",
                     "site_allocation",
                     "additional_sites_required",
                     "application_review__issue_types",
                 )
+                .distinct()
+                .order_by("stall_category", "pk")
             )
+
             filtered_data = apply_special_filters(filtered_data, filter_params)
 
         page_list, page_range = pagination_data(cards_per_page, filtered_data, request)
