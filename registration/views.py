@@ -41,7 +41,8 @@ from emails.forms import (
 from fairs.models import (
     Fair,
     SiteAllocation,
-    InventoryItemFair
+    InventoryItem,
+    Zone,
 )
 from payment.models import (
     PaymentHistory,
@@ -96,6 +97,17 @@ from registration.services.power_connections import (
     sync_power_connections,
 )
 
+FILTER_FIELDS = (
+    "fair",
+    "site_size",
+    "zone",
+    "stallholder",
+    "booking_status",
+    "selling_food",
+    "time_filter",
+    "recently_created",
+)
+
 # Global Variables
 current_year = datetime.now().year
 next_year = current_year + 1
@@ -147,55 +159,133 @@ def pagination_data(cards_per_page, queryset, request):
     return page_obj, page_range
 
 
-def generate_alert_message(fair, zone, site_size, stallholder, booking_status):
-    """Generate the alert message based on filters."""
-    parts = []
+def generate_alert_message(
+        fair=None,
+        site_size=None,
+        zone=None,
+        stallholder=None,
+        booking_status=None,
+):
+    """Generate a descriptive message when no registrations match."""
+
+    messages = []
+
     if fair:
-        parts.append(f"fair is {fair}")
-    if zone:
-        parts.append(f"zone is {zone}")
+        fair_obj = Fair.objects.filter(pk=fair).first()
+        if fair_obj:
+            messages.append(f"Fair: {fair_obj}")
+
     if site_size:
-        parts.append(f"site size is {site_size}")
+        site_size_name = (
+            InventoryItem.objects
+            .filter(pk=site_size)
+            .values_list("site_size", flat=True)
+            .first()
+        )
+
+        if site_size_name:
+            messages.append(f"Site size: {site_size_name}")
+
+    if zone:
+        zone_name = (
+            Zone.objects
+            .filter(pk=zone)
+            .values_list("zone_name", flat=True)
+            .first()
+        )
+
+        if zone_name:
+            messages.append(f"Zone: {zone_name}")
+
     if stallholder:
-        parts.append(f"stallholder ID is {stallholder}")
+        stallholder_obj = CustomUser.objects.filter(
+            pk=stallholder
+        ).first()
+
+        if stallholder_obj:
+            messages.append(
+                f"Stallholder: {stallholder_obj}"
+            )
+
     if booking_status:
-        parts.append(f"booking status is {booking_status}")
-    return f"There are no stall registrations where {' and '.join(parts)}" if parts else "There are no stall registrations yet."
+        messages.append(f"Status: {booking_status}")
+
+    return (
+        "No stall registrations found matching: "
+        + ", ".join(messages)
+        if messages
+        else "No stall registrations found."
+    )
 
 
 def collect_filter_params(request):
-    """Gather filter parameters from GET, POST, or session."""
-    params = request.session.get('stall_registration_filters', {}).copy()
+    """Collect and maintain stall registration filters."""
 
-    # Common GET params
-    params['booking_status'] = request.GET.get('booking_status') or params.get('booking_status')
-    params['selling_food'] = request.GET.get('selling_food') or params.get('selling_food')
-    params['stallholder'] = request.GET.get('stallholder') or params.get('stallholder')
+    params = request.session.get(
+        "stall_registration_filters"
+    ) or {}
 
-    params['time_filter'] = request.GET.get('time_filter') or params.get('time_filter')
+    params = params.copy()
 
-    # Our new flag for recently created
-    if request.GET.get('recently_created'):
-        params['recently_created'] = True
+    # Clear all filters
+    if request.method == "POST" and "clear_filters" in request.POST:
+        request.session["stall_registration_filters"] = {}
+        return {}
 
-    # Handle POST filter form if applicable
-    if request.method == "POST" and 'form_purpose' in request.POST:
+    # Process GET parameters (including pagination)
+    for key in FILTER_FIELDS:
+        if key in request.GET:
+            value = request.GET.get(key)
+
+            if value:
+                params[key] = value
+            else:
+                params.pop(key, None)
+
+    # Process the fair, site size and zone filter form
+    if request.method == "POST" and "form_purpose" in request.POST:
+
         form = StallRegistrationFilterForm(request.POST)
+
         if form.is_valid():
-            fair = form.cleaned_data.get('fair')
-            site_size = form.cleaned_data.get('site_size')
-            zone = form.cleaned_data.get('zone')
-            if fair:
-                params['fair'] = fair.pk
-            if site_size:
-                params['site_size'] = site_size.pk
-            if zone:
-                params['zone'] = zone.pk
+            for field in ("fair", "site_size", "zone"):
 
-    return {k: v for k, v in params.items() if v not in [None, '', False]}
+                value = form.cleaned_data.get(field)
 
-def build_query_filters(params):
-    """Build queryset filters for direct model fields."""
+                if value:
+                    params[field] = value.pk
+                else:
+                    params.pop(field, None)
+
+    # Process stallholder selection independently
+    if (
+        request.method == "POST"
+        and "selected_stallholder" in request.POST
+    ):
+        stallholder_id = request.POST.get("selected_stallholder")
+
+        if stallholder_id:
+            params["stallholder"] = stallholder_id
+        else:
+            params.pop("stallholder", None)
+
+    # Save complete filter state
+    request.session["stall_registration_filters"] = params
+
+    # Return a dictionary in every execution path
+    return {
+        key: value
+        for key, value in params.items()
+        if value not in (None, "", False)
+    }
+
+
+def build_query_filters(params=None):
+    """Build combined AND filters for stall registrations."""
+
+    if not isinstance(params, dict):
+        params = {}
+
     filters = {}
 
     if params.get("booking_status"):
@@ -208,15 +298,18 @@ def build_query_filters(params):
         filters["stallholder_id"] = params["stallholder"]
 
     if params.get("fair"):
-        filters["fair"] = params["fair"]
+        filters["fair_id"] = params["fair"]
 
     if params.get("site_size"):
-        filters["site_size"] = params["site_size"]
+        filters["site_size_id"] = params["site_size"]
 
     if params.get("zone"):
-        filters["site_allocation__event_site__site__zone"] = params["zone"]
+        filters[
+            "site_allocation__event_site__site__zone_id"
+        ] = params["zone"]
 
     return filters
+
 
 def apply_special_filters(queryset, filters):
     """
@@ -280,35 +373,41 @@ def stall_registration_listview(request):
     """
     List stall applications used by the Fair Conveners to view and manage stall registrations.
     """
-
-    # --- Reset filters on full page load (non-HTMX) ---
-    if not request.htmx:
-        request.session.pop('stall_registration_filters', None)
+    # Reset filters only on a fresh page load,
+    # not when navigating between pagination pages.
+    if (
+            not request.htmx
+            and request.method == "GET"
+            and "page" not in request.GET
+            and not any(key in request.GET for key in FILTER_FIELDS)
+    ):
+        request.session.pop("stall_registration_filters", None)
 
     cards_per_page = 6
     request.session['registration'] = 'registration:stallregistration-list'
     template_name = 'stallregistration/stallregistration_list.html'
     filterform = StallRegistrationFilterForm(request.POST or None)
 
-    # --- 1. Collect all filter parameters ---
+    # Collect filters, including HTMX stallholder selection
     filter_params = collect_filter_params(request)
 
-    # --- 2. Build query filters for standard DB fields ---
     query_filters = build_query_filters(filter_params)
 
-    # --- 3. Fetch base queryset ---
+    # Select the appropriate manager
     if filter_params.get("time_filter"):
         base_qs = StallRegistration.registrationcurrentmgr.all()
     else:
         base_qs = StallRegistration.objects.all()
 
+    # Construct one consistent queryset
     filtered_data = (
         base_qs
         .filter(**query_filters)
-        .select_related("application_review")
+        .select_related(
+            "application_review",
+        )
         .prefetch_related(
             "site_allocation__event_site__site__zone",
-            "site_allocation",
             "additional_sites_required",
             "food_registration__food_licence",
             "application_review__issue_types",
@@ -317,67 +416,58 @@ def stall_registration_listview(request):
         .order_by("stall_category", "pk")
     )
 
-    # --- 4. Apply special logic filters (time-based, etc.) ---
-    filtered_data = apply_special_filters(filtered_data, filter_params)
-
-    # --- 5. Save back to session ---
-    request.session["stall_registration_filters"] = filter_params
-
-    # --- 6. Generate alert message if no results ---
-    alert_message = (
-        generate_alert_message(
-            filter_params.get('fair'),
-            filter_params.get('site_size'),
-            filter_params.get('zone'),
-            filter_params.get('stallholder'),
-            filter_params.get('booking_status') or ("selling food" if filter_params.get('selling_food') else None),
-        )
-        if not filtered_data.exists()
-        else ""
+    filtered_data = apply_special_filters(
+        filtered_data,
+        filter_params,
     )
 
-    # --- 7. Handle HTMX partial updates ---
+    alert_message = ""
+
+    if not filtered_data.exists():
+        alert_message = generate_alert_message(
+            fair=filter_params.get("fair"),
+            site_size=filter_params.get("site_size"),
+            zone=filter_params.get("zone"),
+            stallholder=filter_params.get("stallholder"),
+            booking_status=(
+                    filter_params.get("booking_status")
+                    or (
+                        "selling food"
+                        if filter_params.get("selling_food")
+                        else None
+                    )
+            ),
+        )
+
     if request.htmx:
-        template_name = 'stallregistration/stallregistration_list_partial.html'
-        stallholder_id = request.POST.get("selected_stallholder")
-        if stallholder_id:
-            filter_params["stallholder"] = stallholder_id
-            query_filters = build_query_filters(filter_params)
-            filtered_data = (
-                StallRegistration.objects
-                .filter(**query_filters)
-                .select_related(
-                    "application_review",
-                )
-                .prefetch_related(
-                    "site_allocation__event_site__site__zone",
-                    "site_allocation",
-                    "additional_sites_required",
-                    "application_review__issue_types",
-                )
-                .distinct()
-                .order_by("stall_category", "pk")
-            )
+        template_name = (
+            "stallregistration/stallregistration_list_partial.html"
+        )
 
-            filtered_data = apply_special_filters(filtered_data, filter_params)
+        page_list, page_range = pagination_data(
+            cards_per_page,
+            filtered_data,
+            request,
+        )
 
-        page_list, page_range = pagination_data(cards_per_page, filtered_data, request)
         return TemplateResponse(request, template_name, {
-            'stallregistration_list': page_list,
-            'page_range': page_range,
-            'alert_mgr': alert_message,
-            'time_filter': filter_params.get('time_filter'),  # pass time_filter for pagination links
-            'booking_status': filter_params.get('booking_status'),
-            'selling_food': filter_params.get('selling_food'),
+            "stallregistration_list": page_list,
+            "page_range": page_range,
+            "alert_mgr": alert_message,
+            'filter_params': filter_params,
+            "time_filter": filter_params.get("time_filter"),
+            "booking_status": filter_params.get("booking_status"),
+            "selling_food": filter_params.get("selling_food"),
         })
 
-    # --- 8. Standard page load ---
+    # ---. Standard page load ---
     page_list, page_range = pagination_data(cards_per_page, filtered_data, request)
     return TemplateResponse(request, template_name, {
         'filterform': filterform,
         'stallregistration_list': page_list,
         'page_range': page_range,
         'alert_mgr': alert_message,
+        'filter_params': filter_params,
         'time_filter': filter_params.get('time_filter'),
         'booking_status': filter_params.get('booking_status'),
         'selling_food': filter_params.get('selling_food'),

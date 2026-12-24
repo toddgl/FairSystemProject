@@ -8,7 +8,7 @@
         <span><strong>Fair Filters</strong></span>
         <span class="hr"></span>
       </div>
-      <form action="." method="post"  hx-post="." hx-target="#replacearea">
+      <form id="stall-registration-filter-form" action="." method="post"  hx-post="." hx-target="#replacearea">
         {% csrf_token %}
         {{ filterform.as_p }}
       </form>

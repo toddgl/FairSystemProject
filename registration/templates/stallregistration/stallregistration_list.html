@@ -16,9 +16,30 @@
             </div>
           </div>
         <form>
+            <button type="button"
+                    class="btn btn-warning"
+                    id="clear-registration-filters"
+                    hx-post="{% url 'registration:stallregistration-list' %}"
+                    hx-vals='{"clear_filters": "1"}'
+                    hx-include="[name=csrfmiddlewaretoken]"
+                    hx-target="#stallregistration_data"
+                    hx-swap="innerHTML">
+                <i class="bi bi-x-circle"></i>
+                Clear Filters
+            </button>
             <a href="javascript:history.go(-1)" class="btn btn-secondary">Cancel</a>
         </form>
     </div>
         {% include 'stallregistration/stallregistration_list_partial.html' %}
 </div>
+<script>
+document.body.addEventListener('htmx:afterRequest', function (event) {
+    if (event.detail.successful &&
+        event.detail.elt.id === 'clear-registration-filters') {
+
+        document.getElementById('stall-registration-filter-form')?.reset();
+        document.getElementById('search-stallholders-registration')?.reset();
+    }
+});
+</script>
 {% endblock %}

@@ -141,37 +141,58 @@
         {% endfor %}
     </div>
     <!-- Pagination -->
-    {% if stallregistration_list.has_other_pages %}
-    <nav aria-label="Page navigation">
+{% if stallregistration_list.has_other_pages %}
+<nav aria-label="Page navigation">
     <ul class="pagination">
+
         {% if stallregistration_list.has_previous %}
-            <li class="page-item">
-                <a class="page-link" hx-get="{% url 'registration:stallregistration-list' %}?page={{ stallregistration_list.previous_page_number }}{% if booking_status %}&booking_status={{ booking_status }}{% endif %}{% if selling_food %}&selling_food={{ selling_food }}{% endif %}{% if time_filter %}&time_filter={{ time_filter }}{% endif %}"
-                   hx-trigger="click" hx-target="#stallregistration_data">&laquo;</a>
-            </li>
+        <li class="page-item">
+            <a class="page-link"
+               hx-get="{% url 'registration:stallregistration-list' %}?page={{ stallregistration_list.previous_page_number }}{% if filter_params.fair %}&fair={{ filter_params.fair }}{% endif %}{% if filter_params.site_size %}&site_size={{ filter_params.site_size }}{% endif %}{% if filter_params.zone %}&zone={{ filter_params.zone }}{% endif %}{% if filter_params.stallholder %}&stallholder={{ filter_params.stallholder }}{% endif %}{% if booking_status %}&booking_status={{ booking_status }}{% endif %}{% if selling_food %}&selling_food={{ selling_food }}{% endif %}{% if time_filter %}&time_filter={{ time_filter }}{% endif %}{% if filter_params.recently_created %}&recently_created=1{% endif %}"
+               hx-target="#stallregistration_data"
+               hx-push-url="true">
+                &laquo;
+            </a>
+        </li>
         {% else %}
-            <li class="disabled page-item"><span class="page-link">&laquo;</span></li>
+        <li class="disabled page-item">
+            <span class="page-link">&laquo;</span>
+        </li>
         {% endif %}
+
         {% for i in page_range %}
             {% if stallregistration_list.number == i %}
-                <li class="active page-item"><span class="page-link">{{ i }}</span></li>
+            <li class="active page-item">
+                <span class="page-link">{{ i }}</span>
+            </li>
             {% else %}
-                <li class="page-item">
-                    <a class="page-link"
-                        hx-get="{% url 'registration:stallregistration-list' %}?page={{ i }}{% if booking_status %}&booking_status={{ booking_status }}{% endif %}{% if selling_food %}&selling_food={{ selling_food }}{% endif %}{% if time_filter %}&time_filter={{ time_filter }}{% endif %}"
-                        hx-trigger="click" hx-target="#stallregistration_data">{{ i }}</a>
-                </li>
+            <li class="page-item">
+                <a class="page-link"
+                   hx-get="{% url 'registration:stallregistration-list' %}?page={{ i }}{% if filter_params.fair %}&fair={{ filter_params.fair }}{% endif %}{% if filter_params.site_size %}&site_size={{ filter_params.site_size }}{% endif %}{% if filter_params.zone %}&zone={{ filter_params.zone }}{% endif %}{% if filter_params.stallholder %}&stallholder={{ filter_params.stallholder }}{% endif %}{% if booking_status %}&booking_status={{ booking_status }}{% endif %}{% if selling_food %}&selling_food={{ selling_food }}{% endif %}{% if time_filter %}&time_filter={{ time_filter }}{% endif %}{% if filter_params.recently_created %}&recently_created=1{% endif %}"
+                   hx-target="#stallregistration_data"
+                   hx-push-url="true">
+                    {{ i }}
+                </a>
+            </li>
             {% endif %}
         {% endfor %}
+
         {% if stallregistration_list.has_next %}
-            <li class="page-item">
-                <a class="page-link" hx-get="{% url 'registration:stallregistration-list' %}?page={{ stallregistration_list.next_page_number }}{% if booking_status %}&booking_status={{ booking_status }}{% endif %}{% if selling_food %}&selling_food={{ selling_food }}{% endif %}{% if time_filter %}&time_filter={{ time_filter }}{% endif %}"
-                   hx-trigger="click" hx-target="#stallregistration_data">&raquo;</a>
-            </li>
+        <li class="page-item">
+            <a class="page-link"
+               hx-get="{% url 'registration:stallregistration-list' %}?page={{ stallregistration_list.next_page_number }}{% if filter_params.fair %}&fair={{ filter_params.fair }}{% endif %}{% if filter_params.site_size %}&site_size={{ filter_params.site_size }}{% endif %}{% if filter_params.zone %}&zone={{ filter_params.zone }}{% endif %}{% if filter_params.stallholder %}&stallholder={{ filter_params.stallholder }}{% endif %}{% if booking_status %}&booking_status={{ booking_status }}{% endif %}{% if selling_food %}&selling_food={{ selling_food }}{% endif %}{% if time_filter %}&time_filter={{ time_filter }}{% endif %}{% if filter_params.recently_created %}&recently_created=1{% endif %}"
+               hx-target="#stallregistration_data"
+               hx-push-url="true">
+                &raquo;
+            </a>
+        </li>
         {% else %}
-            <li class="disabled page-item"><span class="page-link">&raquo;</span></li>
+        <li class="disabled page-item">
+            <span class="page-link">&raquo;</span>
+        </li>
         {% endif %}
+
     </ul>
 </nav>
-    {% endif %}
+{% endif %}
 </div> <!-- Move the closing tag here, before the script -->

@@ -9,7 +9,7 @@
             </div>
         </div>
    </div>
-    <form>
+    <form id="search-stallholders-registration">
         {% csrf_token %}
         <input type="text"
                hx-post="{% url 'search:search-stallholders-registration' %}"
