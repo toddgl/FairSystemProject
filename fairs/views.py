@@ -3220,3 +3220,213 @@ def redirect_back(request, fallback='fairs:messages-dashboard'):
         return redirect(referer)
 
     return redirect(fallback)
+
+
+@login_required
+@permission_required('fairs.view_fair', raise_exception=True)
+def site_availability_dashboard(request):
+    """
+    Dashboard showing available sites for the current Fair.
+
+    Displays:
+        - Available site counts by Zone
+        - Site size and power availability summary
+        - Available sites within each Zone
+        - PowerBox connection availability
+    """
+
+    # --------------------------------------------------
+    # Current Fair
+    # --------------------------------------------------
+
+    current_fair = Fair.currentfairmgr.first()
+
+    if not current_fair:
+        return TemplateResponse(
+            request,
+            {
+                'current_fair': None,
+                'zone_data': [],
+                'total_available': 0,
+                'total_zones': 0,
+            }
+        )
+
+    # --------------------------------------------------
+    # Available EventSites for the current Fair
+    # --------------------------------------------------
+
+    available_sites = (
+        EventSite.site_available
+        .filter(event__fair=current_fair)
+        .select_related(
+            'event',
+            'site',
+            'site__zone',
+            'site__site_size',
+            'site__powerbox',
+        )
+        .order_by(
+            'site__zone__zone_name',
+            'site__site_size',
+            'site',
+        )
+    )
+
+    # --------------------------------------------------
+    # Get PowerBox availability
+    # --------------------------------------------------
+
+    powerbox_lookup = get_powerbox_free_sockets_by_event()
+
+    # --------------------------------------------------
+    # Group available sites by Zone
+    # --------------------------------------------------
+
+    zones = {}
+
+    total_available = 0
+
+    for eventsite in available_sites:
+
+        site = eventsite.site
+        zone = site.zone
+        site_size = site.site_size
+
+        zone_key = zone.pk
+
+        if zone_key not in zones:
+            zones[zone_key] = {
+                'zone': zone,
+                'sites': [],
+                'summary': defaultdict(int),
+                'site_sizes': {},
+                'total': 0,
+            }
+
+        zone_data = zones[zone_key]
+
+        # ----------------------------------------------
+        # Summary counts
+        # ----------------------------------------------
+
+        size_key = site_size.pk
+
+        zone_data['site_sizes'][size_key] = site_size
+
+        summary_key = (size_key, site.has_power)
+
+        zone_data['summary'][summary_key] += 1
+        zone_data['total'] += 1
+
+        total_available += 1
+
+        # ----------------------------------------------
+        # PowerBox availability
+        # ----------------------------------------------
+
+        eventsite.powerbox_info = None
+
+        if site.has_power and site.powerbox_id:
+
+            powerbox = site.powerbox
+
+            key = (powerbox.pk, eventsite.event_id)
+
+            # Include PowerBoxes even when no connections
+            # currently exist for the event.
+
+            if key not in powerbox_lookup:
+
+                powerbox_lookup[key] = {
+                    'powerbox': powerbox.power_box_name,
+
+                    'fair_16a': {
+                        'used': 0,
+                        'free': powerbox.caravan_socket_16a,
+                        'total': powerbox.caravan_socket_16a,
+                    },
+
+                    'fair_15a': {
+                        'used': 0,
+                        'free': powerbox.three_pin_15a,
+                        'total': powerbox.three_pin_15a,
+                    },
+
+                    'fair_32a': {
+                        'used': 0,
+                        'free': int(powerbox.has_32a_5pin),
+                        'total': int(powerbox.has_32a_5pin),
+                    },
+                }
+
+            info = powerbox_lookup[key]
+
+            # Ensure 32A is available in older helper results.
+            info.setdefault(
+                'fair_32a',
+                {
+                    'used': 0,
+                    'free': int(powerbox.has_32a_5pin),
+                    'total': int(powerbox.has_32a_5pin),
+                }
+            )
+
+            eventsite.powerbox_info = info
+
+        # ----------------------------------------------
+        # Add site to Zone listing
+        # ----------------------------------------------
+
+        zone_data['sites'].append(eventsite)
+
+    # --------------------------------------------------
+    # Prepare summary rows for template
+    # --------------------------------------------------
+
+    zone_data_list = []
+
+    for zone_data in zones.values():
+
+        summary_rows = []
+
+        # Show both power and non-power availability
+        # for every site size, including zero counts.
+
+        for size_key, site_size in sorted(
+            zone_data['site_sizes'].items(),
+            key=lambda item: str(item[1])
+        ):
+
+            for has_power in (True, False):
+
+                count = zone_data['summary'].get(
+                    (size_key, has_power),
+                    0
+                )
+
+                summary_rows.append({
+                    'site_size': site_size,
+                    'has_power': has_power,
+                    'count': count,
+                })
+
+        zone_data_list.append({
+            'zone': zone_data['zone'],
+            'sites': zone_data['sites'],
+            'summary_rows': summary_rows,
+            'total': zone_data['total'],
+        })
+
+    context = {
+        'current_fair': current_fair,
+        'zone_data': zone_data_list,
+        'total_available': total_available,
+        'total_zones': len(zone_data_list),
+    }
+
+    return TemplateResponse(
+        request,
+        'fairs/site_availability_dashboard.html',
+        context
+    )

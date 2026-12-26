@@ -1,0 +1,288 @@
+<!-- fair/templates/fair/site_availability_dashboard.html -->
+
+{% extends 'dashboard_base.html' %}
+
+{% load static %}
+
+{% block body %}
+
+<main class="col-md-9 ml-sm-auto col-lg-10 px-4 p-1 my-container active-cont">
+    <!-- Top Nav -->
+    <nav class="navbar top-navbar navbar-light justify-content-start px-5">
+        <a class="btn border-0" id="menu-btn"><i class="bi bi-menu-button"></i></a>
+    </nav>
+    <!--End Top Nav -->
+    <div class="container">
+
+        <!-- Dashboard heading -->
+
+        <div class="d-flex justify-content-between align-items-center mb-4">
+
+            <div>
+                <h3>Available Site Dashboard</h3>
+                <h5 class="text-muted">{{ current_fair }}</h5>
+            </div>
+
+            <div>
+                <a href="{% url 'fair:messages-dashboard' %}"
+                   class="btn btn-outline-secondary">
+                    Messages Dashboard
+                </a>
+            </div>
+
+        </div>
+
+
+        <!-- Overall summary -->
+
+        <div class="row mb-4">
+
+            <div class="col-md-6 col-lg-3 mb-3">
+                <div class="card bg-primary text-white h-100">
+                    <div class="card-body">
+                        <h6>Total Available Sites</h6>
+                        <h2>{{ total_available }}</h2>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-6 col-lg-3 mb-3">
+                <div class="card bg-success text-white h-100">
+                    <div class="card-body">
+                        <h6>Zones With Availability</h6>
+                        <h2>{{ total_zones }}</h2>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+
+        <!-- Zone availability summary -->
+
+        <div class="card mb-4">
+
+            <div class="card-header bg-dark text-white">
+                <h5 class="mb-0">Available Sites by Zone – Summary</h5>
+            </div>
+
+            <div class="card-body table-responsive">
+
+                <table class="table table-sm table-bordered table-hover">
+
+                    <thead class="table-light">
+                        <tr>
+                            <th>Zone</th>
+                            <th>Site Size</th>
+                            <th class="text-center">Power</th>
+                            <th class="text-center">Available Sites</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        {% for zone in zone_data %}
+
+                            {% for row in zone.summary_rows %}
+
+                            <tr>
+                                {% if forloop.first %}
+                                    <td rowspan="{{ zone.summary_rows|length }}"
+                                        class="align-middle fw-bold">
+                                        {{ zone.zone }}
+                                        <br>
+                                        <small class="text-muted">
+                                            {{ zone.total }} available
+                                        </small>
+                                    </td>
+                                {% endif %}
+
+                                <td>{{ row.site_size }}</td>
+
+                                <td class="text-center">
+                                    {% if row.has_power %}
+                                        <span class="badge bg-success">Yes</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary">No</span>
+                                    {% endif %}
+                                </td>
+
+                                <td class="text-center fw-bold">
+                                    {{ row.count }}
+                                </td>
+                            </tr>
+
+                            {% endfor %}
+
+                        {% empty %}
+
+                            <tr>
+                                <td colspan="4" class="text-center">
+                                    No available sites for this Fair.
+                                </td>
+                            </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+        </div>
+
+
+        <!-- Detailed availability by Zone -->
+
+        <h4 class="mb-3">Available Sites by Zone</h4>
+
+        <div class="accordion" id="zoneAccordion">
+
+            {% for zone in zone_data %}
+
+            <div class="accordion-item mb-2">
+
+                <h2 class="accordion-header"
+                    id="heading{{ zone.zone.pk }}">
+
+                    <button class="accordion-button collapsed"
+                            type="button"
+                            data-bs-toggle="collapse"
+                            data-bs-target="#zone{{ zone.zone.pk }}"
+                            aria-expanded="false"
+                            aria-controls="zone{{ zone.zone.pk }}">
+
+                        <strong>{{ zone.zone }}</strong>
+
+                        <span class="badge bg-success ms-3">
+                            {{ zone.total }} Available
+                        </span>
+
+                    </button>
+
+                </h2>
+
+                <div id="zone{{ zone.zone.pk }}"
+                     class="accordion-collapse collapse"
+                     aria-labelledby="heading{{ zone.zone.pk }}"
+                     data-bs-parent="#zoneAccordion">
+
+                    <div class="accordion-body">
+
+                        <div class="table-responsive">
+
+                            <table class="table table-sm table-striped table-bordered">
+
+                                <thead class="table-dark">
+
+                                    <tr>
+                                        <th>Site</th>
+                                        <th>Size</th>
+                                        <th>Event</th>
+                                        <th>Power</th>
+                                        <th>PowerBox</th>
+                                        <th>16A Available</th>
+                                        <th>15A Available</th>
+                                        <th>32A Available</th>
+                                    </tr>
+
+                                </thead>
+
+                                <tbody>
+
+                                    {% for eventsite in zone.sites %}
+
+                                    <tr>
+
+                                        <td class="fw-bold">
+                                            {{ eventsite.site }}
+                                        </td>
+
+                                        <td>
+                                            {{ eventsite.site.site_size }}
+                                        </td>
+
+                                        <td>
+                                            {{ eventsite.event }}
+                                        </td>
+
+                                        <td>
+                                            {% if eventsite.site.has_power %}
+                                                <span class="badge bg-success">
+                                                    Yes
+                                                </span>
+                                            {% else %}
+                                                <span class="badge bg-secondary">
+                                                    No
+                                                </span>
+                                            {% endif %}
+                                        </td>
+
+                                        <td>
+                                            {% if eventsite.powerbox_info %}
+                                                {{ eventsite.powerbox_info.powerbox }}
+                                            {% else %}
+                                                -
+                                            {% endif %}
+                                        </td>
+
+                                        <td class="text-center">
+                                            {% if eventsite.powerbox_info %}
+                                                {{ eventsite.powerbox_info.fair_16a.free }}
+                                                /
+                                                {{ eventsite.powerbox_info.fair_16a.total }}
+                                            {% else %}
+                                                -
+                                            {% endif %}
+                                        </td>
+
+                                        <td class="text-center">
+                                            {% if eventsite.powerbox_info %}
+                                                {{ eventsite.powerbox_info.fair_15a.free }}
+                                                /
+                                                {{ eventsite.powerbox_info.fair_15a.total }}
+                                            {% else %}
+                                                -
+                                            {% endif %}
+                                        </td>
+
+                                        <td class="text-center">
+                                            {% if eventsite.powerbox_info %}
+                                                {{ eventsite.powerbox_info.fair_32a.free }}
+                                                /
+                                                {{ eventsite.powerbox_info.fair_32a.total }}
+                                            {% else %}
+                                                -
+                                            {% endif %}
+                                        </td>
+
+                                    </tr>
+
+                                    {% endfor %}
+
+                                </tbody>
+
+                            </table>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            {% empty %}
+
+                <div class="alert alert-info">
+                    There are currently no available sites.
+                </div>
+
+            {% endfor %}
+
+        </div>
+
+    </div>
+</main>
+
+{% endblock body %}
