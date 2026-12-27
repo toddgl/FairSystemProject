@@ -67,9 +67,6 @@
             <!-- Status Icons -->
             <div class="col d-flex justify-content-around flex-wrap">
                 <div>
-                    {% if site.power_required %}<i class="bi bi-check-square"></i>{% else %}<i class="bi bi-fullscreen"></i>{% endif %} Power Paid
-                </div>
-                <div>
                     {% if site.vehicle_on_site %}<i class="bi bi-check-square"></i>{% else %}<i class="bi bi-fullscreen"></i>{% endif %} Vehicle on Site
                 </div>
                 <div>
@@ -157,20 +154,46 @@
                 {{ site.power_summary }}
 
                 {% if site.power_source == "fair" %}
+
                     {% for connection in site.fair_power_connections %}
                         {% if not forloop.first %}; {% endif %}
                         {{ connection.quantity }} x {{ connection.connection_type }}
                     {% endfor %}
+
+                    {% for connection in site.fair_32a_5pin_connections %}
+
+                        <br>
+                        <strong>32A 5-Pin Connection:</strong>
+                        {{ connection.quantity }} x {{ connection.connection_type }}
+
+                        <br>
+                        <strong>Approval status:</strong>
+                        {{ connection.approval_status }}
+
+                        {% if connection.approval_notes %}
+                            <br>
+                            <strong>Approval notes:</strong>
+                            {{ connection.approval_notes }}
+                        {% endif %}
+
+                    {% endfor %}
+
+                    {% if site.fair_32a_approval_record_missing %}
+                        <br>
+                        <strong>32A 5-Pin Approval:</strong>
+                        APPROVAL RECORD MISSING
+                    {% endif %}
+
                 {% endif %}
 
                 {% if site.power_source == "generator" %}
-                    {% if site.generator_approval_status %}
-                        - <strong>{{ site.generator_approval_status }}</strong>
+                    {% if site.approval_status %}
+                        - <strong>{{ site.approval_status }}</strong>
                     {% endif %}
 
-                    {% if site.generator_approval_notes %}
+                    {% if site.approval_notes %}
                         <br>
-                        Approval note: {{ site.generator_approval_notes }}
+                        Approval note: {{ site.approval_notes }}
                     {% endif %}
                 {% endif %}
             </div>

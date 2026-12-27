@@ -327,6 +327,7 @@ def marshall_zone_report(request, zone, event):
         'vehicle_on_site',
         'power_required',
         'power_source',
+        'fair_32a_5pin',
         'stall_manager_name',
         'allocated_site_name',
         'allocated_site_size',
@@ -357,7 +358,7 @@ def marshall_zone_report(request, zone, event):
         PowerConnection._meta.get_field('connection_type').choices
     )
 
-    generator_status_labels = dict(
+    approval_status_labels = dict(
         PowerConnection._meta.get_field('approval_status').choices
     )
 
@@ -391,9 +392,12 @@ def marshall_zone_report(request, zone, event):
         connections = connections_by_registration.get(site['id'], [])
 
         site['power_summary'] = ''
-        site['generator_approval_status'] = ''
-        site['generator_approval_notes'] = ''
+        site['approval_status'] = ''
+        site['approval_notes'] = ''
+
         site['fair_power_connections'] = []
+        site['fair_32a_5pin_connections'] = []
+        site['fair_32a_approval_record_missing'] = False
 
         if power_source == 'none':
             site['power_summary'] = 'No electrical equipment'
@@ -404,27 +408,62 @@ def marshall_zone_report(request, zone, event):
         elif power_source == 'fair':
             site['power_summary'] = 'Fair-supplied power'
 
-            # Only show actual fair-supplied connection types.
+            # Ordinary Fair-supplied connections: 16A and 15A.
             fair_connections = [
                 connection
                 for connection in connections
-                if connection['connection_type'] in ('fair_16a', 'fair_15a')
+                if connection['connection_type'] in (
+                    'fair_16a',
+                    'fair_15a',
+                )
             ]
 
             for connection in fair_connections:
                 connection_type = connection['connection_type']
-                connection_label = connection_type_labels.get(
-                    connection_type,
-                    connection_type,
-                )
 
                 site['fair_power_connections'].append({
-                    'connection_type': connection_label,
+                    'connection_type': connection_type_labels.get(
+                        connection_type,
+                        connection_type,
+                    ),
                     'quantity': connection['quantity'],
                 })
 
-            # Highlight registrations whose connection records are missing.
-            if not site['fair_power_connections']:
+            # 32A 5-pin connections require approval.
+            fair_32a_connections = [
+                connection
+                for connection in connections
+                if connection['connection_type'] == 'fair_32a_5pin'
+            ]
+
+            for connection in fair_32a_connections:
+                status = connection['approval_status']
+
+                site['fair_32a_5pin_connections'].append({
+                    'connection_type': connection_type_labels.get(
+                        connection['connection_type'],
+                        connection['connection_type'],
+                    ),
+                    'quantity': connection['quantity'],
+                    'approval_status': approval_status_labels.get(
+                        status,
+                        status or '',
+                    ),
+                    'approval_notes': connection['approval_notes'] or '',
+                })
+
+            # Detect a missing connection record when 32A was requested.
+            site['fair_32a_approval_record_missing'] = (
+                    site.get('fair_32a_5pin', False)
+                    and not site['fair_32a_5pin_connections']
+            )
+
+            # Do not report missing ordinary connection details when
+            # a 32A connection record exists.
+            if (
+                    not site['fair_power_connections']
+                    and not site['fair_32a_5pin_connections']
+            ):
                 site['power_summary'] = (
                     'FAIR POWER REQUESTED - NO CONNECTION DETAILS RECORDED'
                 )
@@ -432,7 +471,6 @@ def marshall_zone_report(request, zone, event):
         elif power_source == 'generator':
             site['power_summary'] = 'Generator'
 
-            # Find the generator request, if one exists.
             generator_connections = [
                 connection
                 for connection in connections
@@ -443,25 +481,18 @@ def marshall_zone_report(request, zone, event):
                 generator = generator_connections[0]
 
                 status = generator['approval_status']
-                site['generator_approval_status'] = (
-                    generator_status_labels.get(status, status or '')
+
+                site['approval_status'] = approval_status_labels.get(
+                    status,
+                    status or '',
                 )
 
-                site['generator_approval_notes'] = (
-                    generator['approval_notes'] or ''
-                )
+                site['approval_notes'] = generator['approval_notes'] or ''
 
             else:
-                # Missing data must not be interpreted as approval.
-                site['generator_approval_status'] = (
+                site['approval_status'] = (
                     'APPROVAL RECORD MISSING'
                 )
-
-    context = {
-        'site_information': site_information,
-        'zone_data': zone_data,
-        'event_data': event_data,
-    }
 
     context ={
         'site_information': site_information,
