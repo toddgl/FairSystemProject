@@ -12,21 +12,14 @@ The basic model/database concepts are available in the docs/uml directory. Click
 
 ### Build Status ###
 
-Under development, only some apsects of the final design will run
+The system has been opertional since the 2024 Fair and is hosted on a vultr VPS
 
 ### Framework Used ###
 
-The system has been build using Django 4.1 and a Postgresql database.  
+The system has been build using Django 4.2 and a Postgresql database.  
 This web page provides a good overview on Django :
 https://developer.mozilla.org/en-US/docs/Learn/Server-side/Django/Introduction
 
-### Initial Data Load ###
+### Data Load ###
 
-Seed data for the system has been provided and this can be loaded to the database instance using the following comands in the follwoign order
-
-`django-admin loaddata accounts.json`
-
-`django-admin loaddata fairs.json`
-
-`django-admin loaddata registration.json`
-
+The Fairsystem data is held on a postgresql19 database which is backed up everyday at 2200hrs

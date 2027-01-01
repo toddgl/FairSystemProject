@@ -1565,6 +1565,20 @@ class StallRegistrationFilterForm(Form):
             'hx-target': '#stallregistration_data',
         })
     )
+
+    # Booking status (FSM field)
+    booking_status = forms.ChoiceField(
+        choices=[('', 'Show All')] + StallRegistration.REGISTRATION_STATUS_CHOICES,
+        label='Booking Status',
+        required=False,
+        widget=Select(attrs={
+            'class': 'form-select',
+            'style': 'max-width: 300px;',
+            'hx-trigger': 'change',
+            'hx-post': '.',
+            'hx-target': '#stallregistration_data',
+        })
+    )
     form_purpose = forms.CharField(widget=forms.HiddenInput(), initial='filter')
 
 class RegistrationDiscountForm(ModelForm):

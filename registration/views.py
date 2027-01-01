@@ -242,18 +242,24 @@ def collect_filter_params(request):
             else:
                 params.pop(key, None)
 
-    # Process the fair, site size and zone filter form
+    # Process the fair, site size, zone and booking status filter form
     if request.method == "POST" and "form_purpose" in request.POST:
 
         form = StallRegistrationFilterForm(request.POST)
 
         if form.is_valid():
-            for field in ("fair", "site_size", "zone"):
+
+            for field in ("fair", "site_size", "zone", "booking_status"):
 
                 value = form.cleaned_data.get(field)
 
                 if value:
-                    params[field] = value.pk
+                    # ModelChoiceFields return model instances
+                    if field in ("fair", "site_size", "zone"):
+                        params[field] = value.pk
+                    else:
+                        # ChoiceField returns the FSM string value
+                        params[field] = value
                 else:
                     params.pop(field, None)
 
